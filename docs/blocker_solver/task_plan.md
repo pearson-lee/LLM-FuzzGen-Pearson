@@ -33,7 +33,7 @@
 | --- | --- | --- | --- |
 | **0 地基** | 量得到、測得準 | 一個指令印出基準報表；CI 綠燈 | 1 |
 | **S1 spike** | agent 改 harness 是否可行 | 6 個 blocker 的對照結果，以及繼續或調整的結論 | 新增 |
-| **1 會走的骨架（prototype）** | 新流程從頭走到尾，裡面仍是舊 solver | `--blocker-engine v2` 跑完一個 session，結果與舊版一致 | 4 |
+| **1 會走的骨架（prototype）** | 新流程從頭走到尾，裡面仍是舊 solver | `--blocker-engine agentic` 跑完一個 session，結果與舊版一致 | 4 |
 | **2 Solver＋Verifier** | 換掉 harness 生成 | 固定案例組上與舊版的成對比較 | 5 |
 | **3 Gate** | 擋掉不值得解的 | shadow mode 報表：省多少、誤殺多少 | 2 |
 | **4 輸入搜尋** | SeedPrecheck＋seed_probe | 只改輸入就解開的案例 | 6 |
@@ -126,6 +126,15 @@ LLM 的輸出品質不要用 TDD 測，那屬於評測層，看比例不看單�
 - 先寫的測試：`test_every_case_has_harness_corpus_and_pinned_revision`
 - 驗收：對每個案例執行 live revalidation，結果都是「分支行已執行、blocked side 為 0」
 
+### T0.5 升級 LangChain／LangGraph v1
+
+- 類型：Refactor　依賴：T0.1
+- 為什麼：新舊版要能用同一個環境切換，所以要先確認舊版在 v1 上能跑
+- 做法提示：只有兩處 import 會壞，改從 `langchain_core` 匯入：`llm_client.py:12` 的 `langchain.schema`、`prompt_generator.py:3` 的 `langchain.prompts`
+- 已驗證：在拋棄式副本改完這兩行後，現有測試在 0.3 與 v1 的結果相同（218 通過、同一個測試失敗），用假模型跑舊的 tool loop 也正常
+- **尚未驗證**：真的呼叫 Vertex AI。`langchain-google-vertexai` 會從 2.x 跳到 3.x，`thinking_budget`、`safety_settings` 與 `timeout` 的行為要實測
+- 驗收：`requirements.txt` 鎖定新版本；用舊版 engine 對 2 個歷史成功案例各跑一次，流程正常完成
+
 ## 5. S1 spike：agent 改 harness 可行嗎
 
 - 時限：3 個工作天，到時間就停
@@ -134,7 +143,7 @@ LLM 的輸出品質不要用 TDD 測，那屬於評測層，看比例不看單�
   1. 給 agent 工具與多輪回饋，能否翻轉現行解不開的案例？
   2. 平均需要幾次 LLM 呼叫與 build？D3 的預算合理嗎？
   3. 它卡住時長什麼樣子？D1 的停滯定義抓得到嗎？
-- 做法提示：獨立 venv 裝 LangChain v1，用 `create_agent` 加 5 個 local tools：`search_function`、`read_source`、`line_coverage`、`build_candidate`、`evaluate_candidate`。直接包現有函式，不處理錯誤邊界、不寫測試、不接 `main.py`
+- 做法提示：T0.5 完成後直接用主環境，否則先用獨立 venv 裝 LangChain v1。用 `create_agent` 加 5 個 local tools：`search_function`、`read_source`、`line_coverage`、`build_candidate`、`evaluate_candidate`。直接包現有函式，不處理錯誤邊界、不寫測試、不接 `main.py`
 - 判讀：
 
 | 結果 | 下一步 |
@@ -153,7 +162,7 @@ LLM 的輸出品質不要用 TDD 測，那屬於評測層，看比例不看單�
 
 - 類型：Slice　依賴：無
 - 行為：INV-1、2、4、6，B2、B7、B8
-- 做法提示：新增 `blocker_solver/domain/`，只用標準函式庫。`transition(case, event)` 為純函式，非法轉移要拋錯
+- 做法提示：新增 `blocker_process/agentic/domain/`，只用標準函式庫。`transition(case, event)` 為純函式，非法轉移要拋錯
 - 先寫的測試：
   - `test_inv1_every_terminal_case_has_exactly_one_outcome`
   - `test_inv2_only_flipped_verdict_can_promote`
@@ -179,19 +188,28 @@ LLM 的輸出品質不要用 TDD 測，那屬於評測層，看比例不看單�
 ### T1.3 把舊 solver 包成 adapter
 
 - 類型：Refactor　依賴：T1.2
-- 做法提示：包住 `classify_blocker(args, execute_pipeline=True)`，把回傳 dict 轉成 `Verdict` 與 `Outcome`。它內部已自行驗證並寫回，所以這個 adapter 暫時跨過 Solver 與 Verifier 兩格，在程式中註明是過渡
+- 做法提示：寫在 `agentic/legacy_bridge.py`，包住 `classify_blocker(args, execute_pipeline=True)`，把回傳 dict 轉成 `Verdict` 與 `Outcome`。它內部已自行驗證並寫回，所以這個 adapter 暫時跨過 Solver 與 Verifier 兩格，在程式中註明是過渡
 - 先寫的測試：用歷史紀錄做表格測試，每種 `attempt_result` 與 `pipeline_failure_stage` 組合都有對應的 Outcome，並特別確認 `pipeline_error`、`llm_error` 不算嘗試
 - 驗收：354 筆歷史紀錄全部能轉換，沒有落入 unknown
 
 ### T1.4 接上 `main.py` 開關
 
 - 類型：Slice　依賴：T1.3
-- 做法提示：開關加在 `run_blocker_pipeline`，位置在 live revalidation 之後。`run_blocker_session` 不動，所以 v2 必須回傳相同欄位的 dict
+- 做法提示：
+  - 分派點只有一個：`main.py:1357` 的 `classify_blocker(...)`。它前面的 live revalidation、後面的紀錄與 build state 失效處理，兩版共用
+  - 參數加在 `run_all_fuzzer` 與 `run_blocker_once`：`--blocker-engine {legacy,agentic}`，預設 `legacy`
+  - 值存成 module 層級變數，比照現有的 `experiment_logger`。不要一層層往下傳：`enable_blocker_triage` 就因此在 `main.py` 出現 14 次，其中還有超過 30 個位置參數的 `executor.submit`
+  - 每筆事件與嘗試紀錄加上 `engine` 欄位，否則事後分不出是哪一版的結果
+  - 依規格第 8 節處理 `harness_promoted`
 - 先寫的測試：
   - `test_default_engine_is_legacy`
   - `test_v2_returns_same_result_keys_as_legacy`
   - `test_v2_invalidates_build_state_after_run`：沿用現有的 `invalidate_project_build_state`
-- 不做：不改 Selector、不改 fuzzing loop
+  - `test_legacy_run_never_imports_agentic`
+  - `test_agentic_crash_or_timeout_is_retryable`
+  - `test_harness_promoted_marks_artifacts_dirty`
+- 不做：不改 Selector、不改 fuzzing loop。`blocker_classifier.py` 與 `blocker_callpath_extractor.py` 的獨立指令維持只走舊版
+- 已驗證：在副本中只改這個分派點並接上假 solver，兩版的回傳欄位相同，原有 17 個 session 測試仍通過
 - 驗收：現有 `test_blocker_session_lifecycle.py` 在兩種 engine 下都通過；對 1 個真實 blocker 各跑一次，事件紀錄欄位一致
 
 ## 7. 之後各輪（輪到時再細寫）
@@ -199,7 +217,7 @@ LLM 的輸出品質不要用 TDD 測，那屬於評測層，看比例不看單�
 **第 2 輪：Solver＋Verifier**
 
 - T2.1（Refactor）抽出 Verifier，回傳規格第 5 節的關卡與失敗特徵；沿用 `run_harness_frontend_gate`、`validate_target_runtime_sanity`、`evaluate_target_with_coverage`
-- T2.2（Refactor）升級 LangChain／LangGraph v1。實測會壞的 import 有兩處：`llm_client.py:12` 的 `langchain.schema`、`prompt_generator.py:3` 的 `langchain.prompts`，兩者改從 `langchain_core` 匯入。`requirements.txt` 的版本也要一起換
+- T2.2 已提前為 T0.5
 - T2.3（Slice）Solver 只提交一次就能走完流程
 - T2.4（Slice）Solver 根據 Verdict 修正，直到翻轉、停滯或預算用完
 - T2.5（Slice）中斷後從 checkpoint 繼續（INV-8）
@@ -228,7 +246,7 @@ LLM 的輸出品質不要用 TDD 測，那屬於評測層，看比例不看單�
 
 | | A：流程與判斷 | B：求解與驗證 |
 | --- | --- | --- |
-| 第 0 輪 | T0.2、T0.3 | T0.1、T0.4 |
+| 第 0 輪 | T0.2、T0.3 | T0.1、T0.4、T0.5 |
 | 第 1 輪 | T1.1、T1.2 | S1，完成後接 T1.3 |
 | 第 1 輪尾 | T1.4 | review T1.4，準備 T2.1 |
 | 第 2／3 輪 | Gate（T3.x） | Solver＋Verifier（T2.x） |
@@ -247,5 +265,13 @@ LLM 的輸出品質不要用 TDD 測，那屬於評測層，看比例不看單�
 | 有進步 | 應可解的失敗案例，翻轉數高於舊版 | 固定案例組，兩版各跑 3 次 |
 | 成本 | 每個翻轉平均花費的 token 與時間不高於舊版 | T0.2 紀錄 |
 | 完整實驗 | 全專案成功率與舊版比較 | 只在第 3 輪後與最終版各跑一次 |
+
+### 切換版本時的資料隔離
+
+開關只切換程式，不切換資料。兩版都會寫入同一個 `external/oss-fuzz/projects/<project>/` 與 corpus，所以先跑舊版再切新版，新版會直接受益於舊版留下的 harness，比較就不公平。
+
+- 日常開發：可以隨時來回切換
+- 做比較：每個案例開始前，都要從 T0.4 的固定案例還原 project 目錄與 corpus，兩版起點一致
+- 新版 harness 以 `llm_fuzzgen_agentic_` 開頭，看檔名就知道來源
 
 舊版也要在固定案例組上重跑，因為 LLM 有隨機性，歷史上成功一次不代表每次都會成功。

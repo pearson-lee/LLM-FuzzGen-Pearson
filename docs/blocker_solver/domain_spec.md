@@ -1,6 +1,6 @@
 # Blocker Solver 領域規格
 
-這份文件定義**系統該有什麼行為**：名詞、狀態、不變量、介面、驗收情境。
+這份文件定義**系統該有什麼行為**：名詞、狀態、不變量、介面、驗收情境、程式放哪裡。
 誰先做、怎麼切任務，見 [task_plan.md](task_plan.md)。
 
 - 對象：參與重構的開發者
@@ -212,3 +212,62 @@ Feature: 預算與停滯
 | D6 | Reviewer 做好之前怎麼辦？ | harness 翻轉直接 Promoted；不可解主張一律 Parked（`claimed_infeasible`） | 符合 INV-6，也跟現行寫回行為一致 |
 | D7 | 語意檢查用哪一套？ | 第一版只檢查 `LLVMFuzzerTestOneInput` 存在，其他規則只記錄不擋 | `validate_harness_semantics` 目前只用在 dependent 路線，而 157 個 harness 成功中有 152 個來自 independent。直接套用可能擋掉原本會成功的 harness |
 | D8 | 用不用 MCP？ | 先用 local tools，第 5 輪再決定 | 原規格內文已寫暫用 local tools，但實作順序第 3 步仍是三個 MCP server，兩者矛盾 |
+
+## 8. 程式位置與相依規則
+
+新架構全部放在 `blocker_process/agentic/`，舊程式留在原位不搬動。
+
+```text
+blocker_process/
+├── agentic/                  # 新架構，只有這裡是新程式
+│   ├── engine.py             # main.py 唯一會呼叫的入口：solve(args) -> dict
+│   ├── __main__.py           # 子行程入口：讀 request.json，寫 result.json
+│   ├── domain/               # 型別、transition、不變量；只用標準函式庫
+│   ├── ports.py
+│   ├── session.py            # 流程；之後由 LangGraph 接線
+│   ├── gate/  solving/  verification/  review/
+│   ├── legacy_bridge.py      # 唯一可以 import 舊程式的檔案
+│   └── prompts/
+├── blocker_classifier.py     # 舊版入口 classify_blocker，不動
+├── dependent/  independent/  # 舊 solver，不動
+└── ...
+```
+
+測試放在 `unitest/agentic/`。
+
+| 規則 | 理由 |
+| --- | --- |
+| R1 只有 `legacy_bridge.py` 能 import `blocker_process` 的其他模組、`external`、`llm_interface` | 之後刪舊版時，只要改這一個檔案 |
+| R2 舊程式不能 import `agentic` | 預設走舊版時，新程式碼完全不會載入 |
+| R3 新架構開發期間，不修改舊 solver 的行為 | 舊版是對照組，改了就沒有基準。修 bug 要獨立 commit，並重跑基準 |
+| R4 兩邊只交換可以轉成 JSON 的資料 | 子行程才能傳遞，也方便存成測試資料 |
+
+R1、R2 用一個掃描 import 的測試強制執行，不靠 review 記得。
+
+### 為什麼 v2 用子行程執行
+
+- 舊 solver 本來就是用 `run_program` 開子行程，`main.py` 結束後會呼叫 `invalidate_project_build_state`，v2 可以沿用同一套。
+- `run_all_fuzzer` 用 thread pool 同時跑多個專案。`LLMClient` 是 singleton，log handler 與環境變數也是整個行程共用，放在同一個行程容易互相干擾。
+- agent 卡住時可以直接設逾時。舊的 `run_program` 沒有逾時，v2 要補上。
+
+### 舊函式能不能直接用
+
+| 舊函式 | 可用性 | 說明 |
+| --- | --- | --- |
+| `evaluate_target_with_coverage`、`validate_target_runtime_sanity`、`save_named_target`、`collect_symbol_evidence`、`run_gdb`、`run_triage_prompt` | 直接用 | 參數都是明確的值 |
+| `auto_resolve_context_files`、`auto_collect_callpath_context`、`enrich_classification_args` | 要包裝 | 三個函式依序就地修改同一個 `args`，分別碰到 7、20、11 個欄位。`main.py` 傳進來的 `fuzz_file` 是 `None`，要靠它們補齊。bridge 包成一個 `collect_context()`，並負責呼叫 `cleanup_auto_context_paths` |
+| `run_harness_frontend_gate` | 要包裝 | 依賴 `args`，內部自己建立 `OSSFuzz()` |
+| `generate_and_build_target` | **不能用** | LLM 生成、strategy contract、build 寫在同一個迴圈。`build_candidate` 改為自己組合 `save_named_target`、`OSSFuzz.run_fuzzer(build_fuzzer=True)`、失敗時 `remove_target` |
+
+### 與 `main.py` 的回傳約定
+
+v2 回傳的 dict 要符合現有欄位，`main.py` 才不用改後續流程：
+
+| v2 結局 | `attempt_result` | `main.py` 的反應 |
+| --- | --- | --- |
+| Promoted | `success` | 記為成功 |
+| Parked（`budget_exhausted`、`stalled`、`claimed_infeasible`） | `failed` | 本次執行不再選 |
+| Gate 擋下 | `triage_skipped` | 本次執行不再選 |
+| Parked（`infra_error`、`deadline`） | `pipeline_error` | 之後仍可選 |
+
+`dependency_result` 在 v2 填 `None`。目前 `main.py` 靠它等於 `Input Independent` 來設定 `artifacts_dirty`，因此 v2 要另外回傳 `harness_promoted`，讓 `main.py` 在這種情況也設定 dirty。
