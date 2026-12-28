@@ -28,6 +28,7 @@
 - Q: 第一版沒有 Reviewer 時，主 agent 翻轉的 harness 可以直接寫回嗎？ → A: 通過編譯、語意、執行健全性與 coverage 檢查就寫回，並保留 harness 與紀錄供之後審查
 - Q: 第一版試驗用什麼標準算通過？ → A: 先用一組選定的 blocker 試驗，新舊版各跑一次，逐案比較；三項標準保留為整體改版的驗收
 - Q: `seed_probe`、`submit_infeasibility_claim`、`lessons` 在第一版要做到什麼程度？ → A: `seed_probe` 連同子 agent 做完整；`submit_infeasibility_claim` 只記錄主張與理由並結束求解，不歸檔；`lessons` 只讀取過去的求解紀錄，不做自動回饋
+- Q: 主 agent 可以自己執行輸入、查看程式執行時的數值嗎？ → A: 只開放 `run_inputs` 與 `gdb_eval` 兩個觀察用的執行類工具，其餘由 seed_probe 子 agent 使用
 
 ## 範圍
 
@@ -60,6 +61,8 @@ fuzzing 流程、覆蓋率報告的更新方式、Selector、解 blocker 時暫�
 總覽 L31 要換掉「triage → classify → dependent／independent」兩條路。依使用者對第一版的說明，第一版保留分類之後的現有處理階段，由主 agent 取代分類判斷。兩條路的去留在後續版本處理。
 
 總覽要求 harness 寫回前先經過 Reviewer（L57、L59）。第一版沒有 Reviewer，改為通過檢查就寫回（FR-020）；加入 Reviewer 後再恢復總覽的作法。
+
+總覽沒有給主 agent 執行類工具（L88、L171）。第一版由主 agent 判定輸入相關或無關，需要實際執行的證據，因此開放 `run_inputs` 與 `gdb_eval`（FR-030）。
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -112,8 +115,9 @@ fuzzing 流程、覆蓋率報告的更新方式、Selector、解 blocker 時暫�
 
 1. **Given** 一個已知結果的 blocker，**When** 單獨執行任一工具，**Then** 得到正確結果或明確的錯誤
 2. **Given** 主 agent 嘗試寫入允許範圍以外的位置，**When** 執行工具，**Then** 被拒絕
-3. **Given** 主 agent 提出不可解主張，**When** 結束求解，**Then** 紀錄中有主張與理由，且這個 blocker 沒有被歸檔
-4. **Given** 工具逾時或失敗，**When** 回覆主 agent，**Then** 內容能分辨是工具失敗，還是 blocker 沒有翻轉
+3. **Given** 主 agent 要使用 `run_inputs` 與 `gdb_eval` 以外的執行類工具，**When** 呼叫，**Then** 被拒絕
+4. **Given** 主 agent 提出不可解主張，**When** 結束求解，**Then** 紀錄中有主張與理由，且這個 blocker 沒有被歸檔
+5. **Given** 工具逾時或失敗，**When** 回覆主 agent，**Then** 內容能分辨是工具失敗，還是 blocker 沒有翻轉
 
 ---
 
@@ -164,6 +168,7 @@ fuzzing 流程、覆蓋率報告的更新方式、Selector、解 blocker 時暫�
 - **FR-011**: 第一版 MUST 提供總覽「工具一覽」的全部能力 [使用者]，清單見下表
 - **FR-012**: 每個工具 MUST 能不透過 agent 單獨執行與檢查 [推]
 - **FR-013**: 只讀、執行、寫入三類工具的權限 MUST 分開，每個角色只能使用需要的工具 [原 L140–147、L157、L171、L182]
+- **FR-030**: 主 agent MUST 能使用只讀、寫入與內部工具 [原 L88、L191]，執行類工具只開放 `run_inputs` 與 `gdb_eval` [使用者]；其餘執行類工具 MUST NOT 由主 agent 直接使用
 - **FR-014**: 寫入候選 harness 時 MUST 只能寫到允許的位置 [原 L186]
 - **FR-015**: 會改變 build 目錄的操作 MUST 一次只執行一個 [原 L32、L143]
 - **FR-016**: LLM 寫的程式 MUST 在隔離環境執行，不能直接在主機上執行 [原 L176]
@@ -277,13 +282,13 @@ seed_probe 子 agent 屬於第一版，見 FR-026、FR-027。
 
 ### 影響需求，需要使用者決定
 
-1. 執行類工具在總覽中是給 seed_probe、Verifier、Precheck 使用（L171）。第一版的主 agent 能不能直接使用？
-2. 怎樣算「足夠證據」？判定後能不能改變？
-3. 主 agent 修改過 harness 後，判定以哪一個 harness 為準？交給現有 solver 的起點是原本的 harness，還是主 agent 改到一半的版本？
-4. 時間與 token 比總量、每個 blocker 平均，還是每次成功的成本？總覽同時寫了「總預算不增加」（L206）與「不超過 1.1 倍」（L216）
-5. Gate 擋下的怎麼分 Park 與 Archive？Selector 不變時，由誰避免重複選中？
-6. Park 的喚醒條件是什麼？Reviewer 退回後要重試還是 Park？
-7. 第一版試驗要選幾個 blocker、怎麼挑、達到什麼結果算通過（SC-004）？實驗機上的 corpus 是否還在？
+1. 怎樣算「足夠證據」？判定後能不能改變？
+2. 主 agent 修改過 harness 後，判定以哪一個 harness 為準？交給現有 solver 的起點是原本的 harness，還是主 agent 改到一半的版本？
+3. 時間與 token 比總量、每個 blocker 平均，還是每次成功的成本？總覽同時寫了「總預算不增加」（L206）與「不超過 1.1 倍」（L216）
+4. Gate 擋下的怎麼分 Park 與 Archive？Selector 不變時，由誰避免重複選中？
+5. Park 的喚醒條件是什麼？Reviewer 退回後要重試還是 Park？
+6. 第一版試驗要選幾個 blocker、怎麼挑、達到什麼結果算通過（SC-004）？實驗機上的 corpus 是否還在？
+7. 主 agent 達到上限，仍沒有翻轉、判定或不可解主張時，要怎麼結束？
 
 ### 留到規劃階段討論 [使用者]
 
