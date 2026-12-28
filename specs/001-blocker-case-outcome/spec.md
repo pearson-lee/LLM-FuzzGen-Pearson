@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-28
 
-**Status**: Draft，有 2 個待釐清問題
+**Status**: Draft，有 1 個待釐清問題
 
 **Input**: 兩個來源，衝突時以較新的使用者說明為準：
 
@@ -25,6 +25,7 @@
 ### Session 2026-12-28
 
 - Q: 主 agent 判定輸入無關後，由誰繼續改 harness？ → A: 交給現有的 independent solver（判定輸入相關時，交給現有的 dependent solver）
+- Q: 第一版沒有 Reviewer 時，主 agent 翻轉的 harness 可以直接寫回嗎？ → A: 通過編譯、語意、執行健全性與 coverage 檢查就寫回，並保留 harness 與紀錄供之後審查
 
 ## 範圍
 
@@ -55,6 +56,8 @@ fuzzing 流程、覆蓋率報告的更新方式、Selector、解 blocker 時暫�
 ### 與總覽的差異
 
 總覽 L31 要換掉「triage → classify → dependent／independent」兩條路。依使用者對第一版的說明，第一版保留分類之後的現有處理階段，由主 agent 取代分類判斷。兩條路的去留在後續版本處理。
+
+總覽要求 harness 寫回前先經過 Reviewer（L57、L59）。第一版沒有 Reviewer，改為通過檢查就寫回（FR-020）；加入 Reviewer 後再恢復總覽的作法。
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -174,7 +177,7 @@ fuzzing 流程、覆蓋率報告的更新方式、Selector、解 blocker 時暫�
 - **FR-017**: 驗證 MUST 依序檢查編譯、語意、執行健全性，最後以 coverage 確認翻轉 [原 L102]
 - **FR-018**: 是否翻轉 MUST 只由 coverage 判定 [原 L104]
 - **FR-019**: 寫回 MUST NOT 開放給任何 agent，只由流程最後一步執行 [原 L202]
-- **FR-020**: harness 的寫回條件 MUST 包含通過 FR-017 的全部檢查 [原 L57、L102]，另外 [NEEDS CLARIFICATION: 總覽要求 harness 寫回前經過 Reviewer（L57、L59）。第一版若沒有 Reviewer，翻轉的 harness 可以直接寫回，還是先保留、等審查後才寫回？]
+- **FR-020**: 第一版中，主 agent 的 harness 通過 FR-017 的全部檢查後 MUST 直接寫回，不需要 Reviewer；每個寫回的 harness 與檢查紀錄 MUST 保留，供之後審查 [使用者]。交接後由現有 solver 產生的 harness，照現有方式寫回
 - **FR-021**: 沒有寫回的候選，結束後 MUST NOT 留在專案中 [推，由 L202 推導]
 
 **紀錄與比較**
@@ -267,7 +270,7 @@ fuzzing 流程、覆蓋率報告的更新方式、Selector、解 blocker 時暫�
 
 ### 影響需求，需要使用者決定
 
-上文標記的兩題（FR-020、SC-004），以及：
+上文標記的一題（SC-004），以及：
 
 1. `seed_probe` 工具要呼叫子 agent（L200），`submit_infeasibility_claim` 要交給 Reviewer（L198），`lessons` 需要過去的經驗（L199）。第一版要連同背後的功能一起完成，還是先提供介面？
 2. 執行類工具在總覽中是給 seed_probe、Verifier、Precheck 使用（L171）。第一版的主 agent 能不能直接使用？
