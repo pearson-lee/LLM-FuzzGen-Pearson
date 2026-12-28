@@ -30,6 +30,7 @@
 - Q: `seed_probe`、`submit_infeasibility_claim`、`lessons` 在第一版要做到什麼程度？ → A: `seed_probe` 連同子 agent 做完整；`submit_infeasibility_claim` 只記錄主張與理由並結束求解，不歸檔；`lessons` 只讀取過去的求解紀錄，不做自動回饋
 - Q: 主 agent 可以自己執行輸入、查看程式執行時的數值嗎？ → A: 只開放 `run_inputs` 與 `gdb_eval` 兩個觀察用的執行類工具，其餘由 seed_probe 子 agent 使用
 - Q: 主 agent 要有什麼證據，系統才接受它判定輸入相關或無關？ → A: 說明分支條件的值從哪裡來，並附上至少一項實際執行結果；缺少任一項就退回，讓主 agent 繼續
+- Q: 主 agent 改過 harness 但沒翻轉就交接時，現有 solver 從哪一份 harness 開始？ → A: 一律用原本的 harness，判定也以它為準；主 agent 改過的版本只保留在紀錄中
 
 ## 範圍
 
@@ -98,7 +99,7 @@ fuzzing 流程、覆蓋率報告的更新方式、Selector、解 blocker 時暫�
 **Acceptance Scenarios**:
 
 1. **Given** 主 agent 還沒修改 harness 就已有足夠證據，**When** 判定輸入無關，**Then** 由現有的 independent solver 接手
-2. **Given** 主 agent 經過多次修改後才得到證據，**When** 判定輸入相關，**Then** 由現有的 dependent solver 接手
+2. **Given** 主 agent 經過多次修改後才得到證據，**When** 判定輸入相關，**Then** 由現有的 dependent solver 接手，並從原本的 harness 開始
 3. **Given** 主 agent 提出判定，**When** 交接，**Then** 判定附有證據與理由
 4. **Given** 判定只有理由、沒有實際執行結果，**When** 提出判定，**Then** 被退回，主 agent 可以繼續分析與修改
 5. **Given** 主 agent 判定為輸入相關或無關，**When** 計算成功數，**Then** 判定本身不算成功
@@ -138,7 +139,7 @@ fuzzing 流程、覆蓋率報告的更新方式、Selector、解 blocker 時暫�
 
 ### Edge Cases
 
-- 主 agent 修改過 harness 之後才判定：判定是針對原本的 harness，還是修改後的？現有分類是相對於目前的 fuzz target
+- 主 agent 修改過 harness 之後才判定：判定與交接都以原本的 harness 為準，只在改過的版本上得到的執行結果不能當作證據
 - 判定被退回後，主 agent 再次提出判定，但結論不同：以被接受的那一次為準
 - 達到上限時仍沒有判定，也沒有翻轉
 - 輪到這個 blocker 時已經翻轉，或分支行根本沒有執行
@@ -164,6 +165,7 @@ fuzzing 流程、覆蓋率報告的更新方式、Selector、解 blocker 時暫�
 - **FR-008**: 判定 MUST 說明分支條件的值從哪裡來，並附上至少一項實際執行結果，例如 coverage、分支當下的數值或輸入走到哪一步。缺少任一項時，系統 MUST 退回判定，讓主 agent 繼續 [使用者]
 - **FR-031**: 判定的證據與理由 MUST 一起交給後續階段 [推，由 L14 推導]
 - **FR-009**: 判定後 MUST 交給現有程式處理：輸入相關交給現有的 dependent solver，輸入無關交給現有的 independent solver。交接後主 agent 不再修改 harness [使用者]
+- **FR-032**: 判定與交接 MUST 以進場時原本的 harness 為準，FR-008 的實際執行結果也 MUST 來自這份 harness；主 agent 改過的版本 MUST 只保留在紀錄中，不交給現有 solver [使用者]
 - **FR-010**: 判定本身 MUST NOT 算作成功 [推，由 L104 推導]
 
 **工具**
@@ -245,8 +247,8 @@ seed_probe 子 agent 屬於第一版，見 FR-026、FR-027。
 
 - **Blocker**：分支行有被執行，但其中一側從未執行的位置。未執行的那側稱為 blocked side
 - **翻轉**：coverage 顯示 blocked side 已被執行
-- **輸入相關（Input Dependent）**：在目前的 fuzz target 下，輸入內容可以控制該分支條件。沿用現有分類的定義
-- **輸入無關（Input Independent）**：在目前的 fuzz target 下，只改輸入無法滿足條件，例如需要修改 harness，或只有在系統資源、環境失敗時才會發生。**不等於不可解**
+- **輸入相關（Input Dependent）**：在原本的 harness 下，輸入內容可以控制該分支條件。沿用現有分類的定義
+- **輸入無關（Input Independent）**：在原本的 harness 下，只改輸入無法滿足條件，例如需要修改 harness，或只有在系統資源、環境失敗時才會發生。**不等於不可解**
 - **候選**：一次提交驗證的 harness
 - **判定**：主 agent 對輸入相關或無關的結論，附分支條件的值的來源與至少一項實際執行結果；接受後就交接，不能再改
 - **工具**：主 agent 或其他角色可以呼叫的單一能力
@@ -285,12 +287,11 @@ seed_probe 子 agent 屬於第一版，見 FR-026、FR-027。
 
 ### 影響需求，需要使用者決定
 
-1. 主 agent 修改過 harness 後，判定以哪一個 harness 為準？交給現有 solver 的起點是原本的 harness，還是主 agent 改到一半的版本？
-2. 時間與 token 比總量、每個 blocker 平均，還是每次成功的成本？總覽同時寫了「總預算不增加」（L206）與「不超過 1.1 倍」（L216）
-3. Gate 擋下的怎麼分 Park 與 Archive？Selector 不變時，由誰避免重複選中？
-4. Park 的喚醒條件是什麼？Reviewer 退回後要重試還是 Park？
-5. 第一版試驗要選幾個 blocker、怎麼挑、達到什麼結果算通過（SC-004）？實驗機上的 corpus 是否還在？
-6. 主 agent 達到上限，仍沒有翻轉、判定或不可解主張時，要怎麼結束？
+1. 時間與 token 比總量、每個 blocker 平均，還是每次成功的成本？總覽同時寫了「總預算不增加」（L206）與「不超過 1.1 倍」（L216）
+2. Gate 擋下的怎麼分 Park 與 Archive？Selector 不變時，由誰避免重複選中？
+3. Park 的喚醒條件是什麼？Reviewer 退回後要重試還是 Park？
+4. 第一版試驗要選幾個 blocker、怎麼挑、達到什麼結果算通過（SC-004）？實驗機上的 corpus 是否還在？
+5. 主 agent 達到上限，仍沒有翻轉、判定或不可解主張時，要怎麼結束？
 
 ### 留到規劃階段討論 [使用者]
 
