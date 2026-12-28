@@ -41,4 +41,4 @@
 - 版本：移除或改變原則升 MAJOR，新增原則升 MINOR，文字修正升 PATCH。
 - 每份 plan 與每次 review 都 MUST 檢查是否符合上述原則。
 
-**Version**: 0.1.0 | **Ratified**: TODO(RATIFICATION_DATE): 草案，待使用者確認 | **Last Amended**: 2026-12-28
+**Version**: 1.0.0 | **Ratified**: 2026-12-28 | **Last Amended**: 2026-12-28
