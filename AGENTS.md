@@ -10,6 +10,7 @@ LLM-FuzzGen 用 LLM 產生 fuzz target 與 seed，讓 OSS-Fuzz 專案突破 fuzz
 
 | 問題 | 文件 | 什麼時候更新 |
 | --- | --- | --- |
+| 這個功能要做到什麼？ | [specs/](specs/001-blocker-case-outcome/spec.md) | 需求釐清或改變時 |
 | 做了什麼？什麼還沒驗證或被卡住？ | [docs/tasks.md](docs/tasks.md) | task 狀態改變時 |
 | 接下來該做什麼？ | [docs/planning.md](docs/planning.md) | 一輪結束，或有新證據推翻假設時 |
 | 做完後發現什麼可以改善？ | [docs/refactoring.md](docs/refactoring.md) | 實作或 review 時看到就記 |
@@ -18,8 +19,11 @@ LLM-FuzzGen 用 LLM 產生 fuzz target 與 seed，讓 OSS-Fuzz 專案突破 fuzz
 | 為什麼這樣選？什麼還沒定案？ | [docs/decisions/](docs/decisions/README.md) | 做出或推翻決策時 |
 | 憑什麼這樣說？ | [docs/evidence/](docs/evidence/README.md) | 查證過原始資料、得到結論時 |
 | 這張 task 的細節？ | `docs/tasks/` | 只在 task 進行期間存在 |
+| 使用者最初的構想？ | [docs/reference/](docs/reference/blocker_solver_overview_20261130.md) | 不修改，只當原始依據 |
 
 **一個事實只寫在一個地方，其他文件用連結或編號引用。** 以 Park 為例：`domain_spec` 定義 Park 是什麼，`tasks` 記錄做到哪裡，`planning` 評估要不要先做，`refactoring` 記錄做完後發現的問題。
+
+每份 spec 都要遵守的原則在 [constitution](.specify/memory/constitution.md)。需求用 Spec Kit 釐清（`/speckit-specify`、`/speckit-clarify`），使用者確認後才規劃，見 [ADR-0006](docs/decisions/0006-adopt-spec-kit.md)。
 
 `TODO_MD/` 是 2026 年 5～7 月的歷史筆記，部分內容已過時。可以查，但引用前要對照目前的程式碼，確認後把結論寫進 evidence。
 

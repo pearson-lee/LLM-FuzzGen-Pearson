@@ -2,19 +2,22 @@
 
 記錄**過去與現在**：完成了什麼、正在做什麼、什麼被卡住。要不要做、先做哪個，見 [planning.md](planning.md)。
 
-最後核對：2026-12-26
+最後核對：2026-12-28
 
 狀態：`待辦`（條件不足）→ `可開工` → `進行中` → `待驗證`（做了但還沒證明）→ `完成`。另有 `受阻`。
 
 ## 現況摘要
 
 - **程式**：`blocker_process/agentic/` 尚未建立，正式流程仍是舊版
+- **需求**：[spec 001](../specs/001-blocker-case-outcome/spec.md) 是草稿，有 3 個問題待使用者回答
 - **文件**：初版完成，待協作者確認
 - **最大的缺口**：固定案例需要的 corpus 不在 repo，影響 T0.4 與 S1
 
 ## 進行中
 
-目前沒有。
+| 編號 | 內容 | 下一步 |
+| --- | --- | --- |
+| 001 | [每個 blocker 都有可信的結局](../specs/001-blocker-case-outcome/spec.md) | 回答 FR-013、FR-018、SC-004，再執行 `/speckit-clarify` |
 
 ## 受阻
 
@@ -31,13 +34,13 @@
 | T0.1 | 測試在乾淨環境可重現，加上 CI | Refactor | 全新環境執行 `python -m pytest unitest` 零失敗，PR 會自動執行 | [T0](tasks/T0-foundation.md) |
 | T0.2 | 記錄每次 LLM 呼叫的 token 與耗時 | Slice | 跑一個 blocker 後能依階段列出用量 | [T0](tasks/T0-foundation.md) |
 | T0.3 | 基準報表指令 | Slice | 一個指令重現 EV-001 的表格 | [T0](tasks/T0-foundation.md) |
-| T1.1 | 領域型別與狀態轉移 | Slice | 測試 1 秒內跑完，domain 不 import 其他模組 | [T1](tasks/T1-walking-skeleton.md) |
 
 ## 待辦
 
 | 編號 | 內容 | 類型 | 等待 | 規格 |
 | --- | --- | --- | --- | --- |
 | T0.5 | 升級 LangChain／LangGraph v1 | Refactor | T0.1；驗收需要 GCP 憑證 | [T0](tasks/T0-foundation.md) |
+| T1.1 | 領域型別與狀態轉移 | Slice | spec 001 確認 | [T1](tasks/T1-walking-skeleton.md) |
 | T1.2 | Ports、fakes、session runner | Slice | T1.1 | [T1](tasks/T1-walking-skeleton.md) |
 | T1.3 | 把舊 solver 包成 adapter | Refactor | T1.2 | [T1](tasks/T1-walking-skeleton.md) |
 | T1.4 | `--blocker-engine` 切換指令 | Slice | T1.3 | [T1](tasks/T1-walking-skeleton.md) |
@@ -55,6 +58,7 @@
 
 | 日期 | 內容 | 結果 |
 | --- | --- | --- |
+| 2026-12-28 | 導入 Spec Kit v1.5.1 | [ADR-0006](decisions/0006-adopt-spec-kit.md) |
 | 2026-12-26 | 建立 AI 輔助開發的文件機制 | `AGENTS.md` 與 `docs/` |
 | 2026-12-26 | 評估新舊版切換的可行性 | [EV-003](evidence/EV-003-switch-feasibility.md) |
 | 2026-12-25 | 分析 354 筆歷史嘗試 | [EV-001](evidence/EV-001-legacy-baseline.md) |

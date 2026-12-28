@@ -14,6 +14,7 @@
 | [0003](0003-single-solver-agent.md) | 一個主 agent，流程與判定由程式控制 | 已接受 |
 | [0004](0004-langgraph-v1.md) | 升級 LangGraph v1，新舊版共用環境 | 已接受，尚未完整驗證 |
 | [0005](0005-gate-fails-open.md) | Gate 拿不準就放行，LLM 不能單獨歸檔 | 提議 |
+| [0006](0006-adopt-spec-kit.md) | 用 Spec Kit 釐清需求 | 已接受，文件分工為提議 |
 
 ## 未定案問題
 
