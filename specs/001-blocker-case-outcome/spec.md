@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-28
 
-**Status**: Draft，有 3 個待釐清問題
+**Status**: Draft，有 2 個待釐清問題
 
 **Input**: 兩個來源，衝突時以較新的使用者說明為準：
 
@@ -19,6 +19,12 @@
 - **[使用者]**：使用者在總覽之後的說明
 - **[推]**：由上述內容合理推導，尚未逐條確認
 - Agent 的新建議不寫成需求，集中在「Agent 建議」一節
+
+## Clarifications
+
+### Session 2026-12-28
+
+- Q: 主 agent 判定輸入無關後，由誰繼續改 harness？ → A: 交給現有的 independent solver（判定輸入相關時，交給現有的 dependent solver）
 
 ## 範圍
 
@@ -82,8 +88,8 @@ fuzzing 流程、覆蓋率報告的更新方式、Selector、解 blocker 時暫�
 
 **Acceptance Scenarios**:
 
-1. **Given** 主 agent 還沒修改 harness 就已有足夠證據，**When** 提出判定，**Then** 流程進入現有程式的後續處理階段
-2. **Given** 主 agent 經過多次修改後才得到證據，**When** 提出判定，**Then** 同樣可以進入後續處理階段
+1. **Given** 主 agent 還沒修改 harness 就已有足夠證據，**When** 判定輸入無關，**Then** 由現有的 independent solver 接手
+2. **Given** 主 agent 經過多次修改後才得到證據，**When** 判定輸入相關，**Then** 由現有的 dependent solver 接手
 3. **Given** 主 agent 提出判定，**When** 交接，**Then** 判定附有證據與理由
 4. **Given** 主 agent 判定為輸入相關或無關，**When** 計算成功數，**Then** 判定本身不算成功
 
@@ -144,7 +150,7 @@ fuzzing 流程、覆蓋率報告的更新方式、Selector、解 blocker 時暫�
 
 - **FR-007**: 主 agent MUST 能在任何階段提出輸入相關或輸入無關的判定 [使用者]
 - **FR-008**: 判定 MUST 附上證據與理由，並一起交給後續階段 [推，由「足夠證據」與 L14 推導]
-- **FR-009**: 判定後 MUST 進入現有程式的後續處理階段 [使用者]，交接點為 [NEEDS CLARIFICATION: 判定輸入無關後，交給現有的 independent solver 重新產生 harness，還是由主 agent 繼續修改、只沿用之後的寫回與覆蓋率更新？]
+- **FR-009**: 判定後 MUST 交給現有程式處理：輸入相關交給現有的 dependent solver，輸入無關交給現有的 independent solver。交接後主 agent 不再修改 harness [使用者]
 - **FR-010**: 判定本身 MUST NOT 算作成功 [推，由 L104 推導]
 
 **工具**
@@ -261,12 +267,12 @@ fuzzing 流程、覆蓋率報告的更新方式、Selector、解 blocker 時暫�
 
 ### 影響需求，需要使用者決定
 
-上文標記的三題（FR-009、FR-020、SC-004），以及：
+上文標記的兩題（FR-020、SC-004），以及：
 
 1. `seed_probe` 工具要呼叫子 agent（L200），`submit_infeasibility_claim` 要交給 Reviewer（L198），`lessons` 需要過去的經驗（L199）。第一版要連同背後的功能一起完成，還是先提供介面？
 2. 執行類工具在總覽中是給 seed_probe、Verifier、Precheck 使用（L171）。第一版的主 agent 能不能直接使用？
 3. 怎樣算「足夠證據」？判定後能不能改變？
-4. 主 agent 修改過 harness 後，判定以哪一個 harness 為準？
+4. 主 agent 修改過 harness 後，判定以哪一個 harness 為準？交給現有 solver 的起點是原本的 harness，還是主 agent 改到一半的版本？
 5. 時間與 token 比總量、每個 blocker 平均，還是每次成功的成本？總覽同時寫了「總預算不增加」（L206）與「不超過 1.1 倍」（L216）
 6. Gate 擋下的怎麼分 Park 與 Archive？Selector 不變時，由誰避免重複選中？
 7. Park 的喚醒條件是什麼？Reviewer 退回後要重試還是 Park？
@@ -284,6 +290,7 @@ fuzzing 流程、覆蓋率報告的更新方式、Selector、解 blocker 時暫�
 | 觀察與除錯工具，例如 LangSmith | L251 |
 | 用 prompt 或 skill 規範 agent 的流程 | L252–254 |
 | 主 agent 與子 agent 的命名、交互、何時改送 seed_probe | L234–240 |
+| 判定的證據與理由如何傳給現有 solver。兩個現有 solver 目前都沒有接收分類理由的參數 | L14 |
 | 停滯的判斷方式與呼叫上限的確切數字 | L90 |
 | seed_probe 的排序方式、是否改為 encoder／decoder | L95、L232 |
 | SymCC 何時介入 | L233 |
@@ -296,6 +303,7 @@ fuzzing 流程、覆蓋率報告的更新方式、Selector、解 blocker 時暫�
 - 沒有指定版本時，預設使用舊版
 - 新舊版比較時使用相同的模型設定，並從相同的起始狀態開始
 - 區分環境故障與求解失敗，並限制因環境故障重試的次數
+- 記錄成功來自主 agent 還是交接後的現有 solver，否則看不出主 agent 的效果
 - coverage 結果無法解析時視為錯誤，不當成沒有翻轉
 
 ## Assumptions
