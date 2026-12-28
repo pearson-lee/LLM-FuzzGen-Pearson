@@ -20,6 +20,12 @@ if str(REPO_ROOT) not in sys.path:
 import config.config as config
 from blocker_process.blocker_artifacts import blocker_log_filename, blocker_stage_artifact_name
 from blocker_process.coverage_utils import get_line_execution_count
+from blocker_process.solver_observability import (
+    attach_observability,
+    attach_solved_by,
+    derive_independent_solved_by,
+    record_stage_timing,
+)
 from blocker_process.blocker_source_evidence import collect_symbol_evidence, render_symbol_evidence_for_prompt
 from blocker_process.target_quality_analyzer import analyze_target_quality
 from external.oss_fuzz import OSSFuzz
@@ -490,7 +496,13 @@ def build_solver_summary(args: argparse.Namespace, result: dict) -> dict:
         "success": bool(result.get("success")),
         "attempt_result": result.get("attempt_result", "success" if result.get("success") else "failed"),
         "pipeline_methods": result.get("pipeline_methods", []),
+        "success_stage": result.get("success_stage"),
+        "failure_stage": result.get("failure_stage"),
         "iteration_budget": result.get("iteration_budget"),
+        "solved_by": result.get("solved_by"),
+        "solved_by_evidence": result.get("solved_by_evidence"),
+        "stage_timings": result.get("stage_timings"),
+        "observability": result.get("observability"),
         "output_dir": result.get("output_dir"),
         "symbol_evidence_path": result.get("symbol_evidence_path"),
         "symbol_evidence_summary": result.get("symbol_evidence_summary"),
@@ -1463,6 +1475,8 @@ def run_input_independent_solver(args: argparse.Namespace) -> dict:
     baseline_dir = output_dir / "baseline"
     baseline_dir.mkdir(parents=True, exist_ok=True)
     source_fuzzer_name = Path(args.fuzz_file).stem
+    stage_timings_holder: dict = {}
+    baseline_started_at = time.monotonic()
     baseline_evaluation = evaluate_target_with_coverage(
         oss_fuzz=oss_fuzz,
         project_name=args.project_name,
@@ -1475,6 +1489,7 @@ def run_input_independent_solver(args: argparse.Namespace) -> dict:
         fuzz_seconds=args.fuzz_seconds,
         output_dir=baseline_dir,
     )
+    record_stage_timing(stage_timings_holder, "baseline_evaluation", baseline_started_at)
 
     if baseline_evaluation.get("blocked_side_line_reached"):
         return {
@@ -1487,12 +1502,14 @@ def run_input_independent_solver(args: argparse.Namespace) -> dict:
             "baseline_evaluation": baseline_evaluation,
             "message": "Baseline fuzz target already reaches the blocked-side line.",
             "iterations": [],
+            "stage_timings": dict(stage_timings_holder["stage_timings"]),
             **evidence_result_fields,
         }
 
     reference_guided_prompt = prompt_generator.blocker_reference_guided_prompt(**prompt_context)
     iteration_budget = max(1, int(getattr(args, "max_iterations", config.BLOCKER_MAX_ITERATIONS)))
 
+    reference_guided_started_at = time.monotonic()
     reference_guided_result = run_strategy_iterations(
         args=args,
         oss_fuzz=oss_fuzz,
@@ -1506,6 +1523,7 @@ def run_input_independent_solver(args: argparse.Namespace) -> dict:
         baseline_evaluation=baseline_evaluation,
         no_growth_threshold=config.BLOCKER_NO_GROWTH_STOP_THRESHOLD,
     )
+    record_stage_timing(stage_timings_holder, "reference_guided_generation", reference_guided_started_at)
     reference_guided_iterations = reference_guided_result["iterations"]
     if any(item.get("success") for item in reference_guided_iterations):
         result = {
@@ -1522,6 +1540,7 @@ def run_input_independent_solver(args: argparse.Namespace) -> dict:
             "fallback_iterations": [],
             "reference_guided_strategy_replan_count": reference_guided_result["strategy_replan_count"],
             "dedicated_generation_strategy_replan_count": 0,
+            "stage_timings": dict(stage_timings_holder["stage_timings"]),
             **evidence_result_fields,
         }
         return attach_target_quality_report(
@@ -1534,6 +1553,7 @@ def run_input_independent_solver(args: argparse.Namespace) -> dict:
     dedicated_generation_prompt = prompt_generator.blocker_dedicated_generation_prompt(
         **(prompt_context | {"ref_handoff_summary": ref_handoff_summary})
     )
+    dedicated_started_at = time.monotonic()
     dedicated_generation_result = run_strategy_iterations(
         args=args,
         oss_fuzz=oss_fuzz,
@@ -1548,6 +1568,7 @@ def run_input_independent_solver(args: argparse.Namespace) -> dict:
         no_growth_threshold=config.BLOCKER_NO_GROWTH_STOP_THRESHOLD,
         initial_iteration_note=ref_handoff_summary,
     )
+    record_stage_timing(stage_timings_holder, "dedicated_generation", dedicated_started_at)
     dedicated_generation_iterations = dedicated_generation_result["iterations"]
 
     all_iterations = reference_guided_iterations + dedicated_generation_iterations
@@ -1582,6 +1603,7 @@ def run_input_independent_solver(args: argparse.Namespace) -> dict:
         "best_iteration": summarize_best_iteration(all_iterations),
         "iterations": reference_guided_iterations,
         "fallback_iterations": dedicated_generation_iterations,
+        "stage_timings": dict(stage_timings_holder["stage_timings"]),
         **evidence_result_fields,
     }
     return attach_target_quality_report(
@@ -1637,6 +1659,8 @@ def main() -> None:
 
     try:
         result = run_input_independent_solver(args)
+        attach_solved_by(result, derive_independent_solved_by)
+        attach_observability(result, "independent", args)
         summary = build_solver_summary(args, result)
         output_dir = Path(result["output_dir"])
         summary_path = output_dir / "summary.json"

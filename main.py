@@ -19,6 +19,7 @@ from blocker_process.blocker_classifier import classify_blocker
 from blocker_process.blocker_artifacts import blocker_artifact_id, write_blocker_metadata
 from blocker_process.coverage_utils import get_line_execution_count
 from blocker_process.dependent.input_dependent_seed_generator import evaluate_iteration_with_coverage
+from blocker_process.solver_observability import SCHEMA_VERSION, cap_text, code_stamp
 from blocker_process.global_blocker_selector import (
     aggregate_score_and_revalidate_blockers,
     canonical_blocker_key,
@@ -1027,6 +1028,51 @@ def _blocker_identity(blocker: dict) -> tuple[str, str, str, str]:
     return canonical_blocker_key(blocker)
 
 
+def _solver_observability_fields(
+    classifier_result: dict | None,
+    parsed_output: dict | None,
+    *,
+    model: str | None = None,
+    classification_error: object = None,
+) -> dict:
+    """Fields that let a blocker attempt be audited from the tracked jsonl alone.
+
+    ``blockers/`` is git-ignored, so solved_by / stage timings must be copied here rather
+    than left only in the per-blocker ``summary.json``. Missing values stay ``None`` (old
+    solver output, failed classification, or an unstructured solver exit).
+    """
+    classifier_result = classifier_result if isinstance(classifier_result, dict) else {}
+    parsed_output = parsed_output if isinstance(parsed_output, dict) else {}
+    observability = parsed_output.get("observability") if isinstance(parsed_output.get("observability"), dict) else None
+    try:
+        stamp = code_stamp(Path(__file__).resolve().parent, model)
+    except Exception:  # observation must never break a blocker attempt
+        stamp = {"model": model}
+    if observability is not None:
+        observability = {**observability, "code": {**stamp, **(observability.get("code") or {})}}
+    elif classification_error is not None:
+        message = cap_text(classification_error)
+        observability = {
+            "schema": SCHEMA_VERSION,
+            "code": stamp,
+            "failure": {
+                "kind": "llm_error" if "llm" in message.lower() else "classification_failed",
+                "stage": "classification",
+                "retryable": True,
+                "detail": message,
+            },
+        }
+    return {
+        "observability": observability,
+        "solved_by": parsed_output.get("solved_by"),
+        "solved_by_evidence": parsed_output.get("solved_by_evidence"),
+        "stage_timings": parsed_output.get("stage_timings"),
+        "context_collection_seconds": classifier_result.get("context_collection_seconds"),
+        "classification_seconds": classifier_result.get("classification_seconds"),
+        "solver_seconds": classifier_result.get("solver_seconds"),
+    }
+
+
 def _blocker_score_summary(blocker: dict) -> dict:
     """Selector score fields kept for auditing why a blocker was ranked where it was."""
     evidence = blocker.get("solvability_evidence") or {}
@@ -1499,6 +1545,7 @@ def run_blocker_pipeline(
             pipeline_failure_stage="classification",
             classify_elapsed_seconds=classify_elapsed,
             pipeline_elapsed_seconds=pipeline_elapsed,
+            **_solver_observability_fields(None, None, model=model_name, classification_error=exc),
             reason=str(exc),
             target_name=blocker.get("best_target"),
             function_name=blocker.get("function_name"),
@@ -1522,6 +1569,7 @@ def run_blocker_pipeline(
             pipeline_failure_stage="classification",
             classify_elapsed_seconds=classify_elapsed,
             pipeline_elapsed_seconds=pipeline_elapsed,
+            **_solver_observability_fields(None, None, model=model_name, classification_error=exc),
             pipeline_output_dir=None,
             pipeline_summary_path=None,
             reason=str(exc),
@@ -1573,6 +1621,7 @@ def run_blocker_pipeline(
         pipeline_failure_stage=pipeline_failure_stage,
         classify_elapsed_seconds=classify_elapsed,
         pipeline_elapsed_seconds=pipeline_elapsed,
+        **_solver_observability_fields(result, pipeline_parsed_output, model=model_name),
         reason=result_reason,
         analysis_trace=(result.get("parsed_result") or {}).get("analysis_trace", []),
         triage_first_layer_decision=triage_result.get("first_layer_decision"),
@@ -1620,6 +1669,7 @@ def run_blocker_pipeline(
         pipeline_failure_stage=pipeline_failure_stage,
         classify_elapsed_seconds=classify_elapsed,
         pipeline_elapsed_seconds=pipeline_elapsed,
+        **_solver_observability_fields(result, pipeline_parsed_output, model=model_name),
         pipeline_output_dir=pipeline_output_dir,
         pipeline_summary_path=pipeline_summary_path,
         reason=result_reason,

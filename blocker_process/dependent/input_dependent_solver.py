@@ -21,6 +21,14 @@ logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 
 from external.oss_fuzz import OSSFuzz  # noqa: E402
 from blocker_process.blocker_artifacts import blocker_artifact_id, blocker_stage_artifact_name  # noqa: E402
+from blocker_process.solver_observability import (  # noqa: E402
+    attach_observability,
+    attach_solved_by,
+    derive_dependent_solved_by,
+    latest_progress,
+    record_stage_seconds,
+    record_stage_timing,
+)
 import config.config as config  # noqa: E402
 
 SEED_GENERATOR = MODULE_ROOT / "input_dependent_seed_generator.py"
@@ -99,6 +107,10 @@ def build_solver_summary(args: argparse.Namespace, result: dict) -> dict:
         "llm_seed_progress_iteration_count": result.get("llm_seed_progress_iteration_count"),
         "message": result.get("message"),
         "generated_harness_retention": result.get("generated_harness_retention"),
+        "solved_by": result.get("solved_by"),
+        "solved_by_evidence": result.get("solved_by_evidence"),
+        "stage_timings": result.get("stage_timings"),
+        "observability": result.get("observability"),
         "stage_statuses": stage_statuses,
         "stages": stages,
     }
@@ -160,6 +172,7 @@ def run_program(
             "stderr": stderr or "",
             "parsed_output": parsed_timeout,
             "timed_out": True,
+            "elapsed_seconds": elapsed,
         }
 
     parsed: dict | None = None
@@ -183,6 +196,7 @@ def run_program(
         "stderr": stderr,
         "parsed_output": parsed,
         "timed_out": False,
+        "elapsed_seconds": time.monotonic() - started_at,
     }
 
 
@@ -860,6 +874,7 @@ def run_input_dependent_solver(args: argparse.Namespace) -> dict:
         "symcc_seed_inputs": list(seeds),
         "generated_harness_retention": None,
         "stages": {},
+        "stage_timings": {},
     }
 
     seed_generator_context_args = build_context_args(args)
@@ -888,12 +903,14 @@ def run_input_dependent_solver(args: argparse.Namespace) -> dict:
     if getattr(args, "log_dir", None):
         llm_seed_cmd.extend(["--log-dir", str(args.log_dir)])
     seed_stage_timeout = float(getattr(args, "llm_seed_stage_timeout_sec", 900) or 0)
+    seedgen_started_wall = time.time()
     llm_seed_result = run_program(
         llm_seed_cmd,
         timeout_sec=seed_stage_timeout if seed_stage_timeout > 0 else None,
         timeout_failure_kind="llm_timeout",
     )
     result["used_llm_seed_generator"] = True
+    record_stage_seconds(result, "llm_seed_generator", llm_seed_result.get("elapsed_seconds"))
     result["pipeline_methods"].append("llm_seed_generator")
     result["stages"]["llm_seed_generator"] = llm_seed_result.get("parsed_output") or {
         "returncode": llm_seed_result["returncode"],
@@ -901,6 +918,18 @@ def run_input_dependent_solver(args: argparse.Namespace) -> dict:
         "stderr": llm_seed_result["stderr"],
     }
     parsed_llm_seed = llm_seed_result.get("parsed_output") if isinstance(llm_seed_result.get("parsed_output"), dict) else {}
+    # The seed generator only prints its result at the very end. When it is killed at the stage
+    # timeout (or crashes) that result is lost, so fall back to the progress file it keeps writing.
+    seedgen_timing = parsed_llm_seed.get("timing_summary")
+    if not seedgen_timing:
+        generator_root = (
+            Path(args.output_root) / "generator" if getattr(args, "output_root", None) else MODULE_ROOT / "generated_generators"
+        )
+        progress = latest_progress(generator_root, since=seedgen_started_wall - 2)
+        if progress:
+            seedgen_timing = {**progress, "timed_out": bool(llm_seed_result.get("timed_out"))}
+    if seedgen_timing:
+        result["seedgen_timing"] = seedgen_timing
     if isinstance(parsed_llm_seed, dict):
         result["llm_seed_final_status"] = parsed_llm_seed.get("final_status")
         result["llm_seed_generator_terminal_reason"] = parsed_llm_seed.get("generator_terminal_reason")
@@ -981,6 +1010,7 @@ def run_input_dependent_solver(args: argparse.Namespace) -> dict:
     )
     symcc_probe_result = run_program(symcc_probe_cmd, json_output_file=symcc_probe_json)
     result["used_symcc"] = True
+    record_stage_seconds(result, "symcc_probe_original_target", symcc_probe_result.get("elapsed_seconds"))
     result["pipeline_methods"].append("symcc_probe_original_target")
     result["stages"]["symcc_probe_original_target"] = symcc_probe_result.get("parsed_output") or {
         "returncode": symcc_probe_result["returncode"],
@@ -1032,6 +1062,7 @@ def run_input_dependent_solver(args: argparse.Namespace) -> dict:
             timeout_sec=harness_stage_timeout if harness_stage_timeout > 0 else None,
             timeout_failure_kind="llm_timeout",
         )
+        record_stage_seconds(result, generation_stage, symcc_harness_gen.get("elapsed_seconds"))
         result["stages"][generation_stage] = symcc_harness_gen.get("parsed_output") or {
             "returncode": symcc_harness_gen["returncode"],
             "stdout": symcc_harness_gen["stdout"],
@@ -1073,6 +1104,7 @@ def run_input_dependent_solver(args: argparse.Namespace) -> dict:
             "stdout": fidelity_run["stdout"],
             "stderr": fidelity_run["stderr"],
         }
+        record_stage_seconds(result, fidelity_stage, fidelity_run.get("elapsed_seconds"))
         result["stages"][fidelity_stage] = fidelity_payload
         result["pipeline_methods"].append(fidelity_stage)
         fidelity_failure = get_symcc_failure_kind(fidelity_payload)
@@ -1104,12 +1136,14 @@ def run_input_dependent_solver(args: argparse.Namespace) -> dict:
         libfuzzer_pass_seconds = int(getattr(args, "libfuzzer_pass_seconds", 0) or 0)
         stage3b_seeds = list(harness_seeds)
         if libfuzzer_pass_seconds > 0 and simplified_target_name:
+            libfuzzer_started_at = time.monotonic()
             stage3b_result = run_libfuzzer_focused_pass(
                 project_name=args.project_name,
                 target_name=simplified_target_name,
                 initial_seeds=harness_seeds,
                 fuzz_seconds=libfuzzer_pass_seconds,
             )
+            record_stage_timing(result, libfuzzer_stage, libfuzzer_started_at)
             result["stages"][libfuzzer_stage] = stage3b_result
             result["pipeline_methods"].append(libfuzzer_stage)
             corpus_dir = Path(stage3b_result["corpus_dir"])
@@ -1139,6 +1173,7 @@ def run_input_dependent_solver(args: argparse.Namespace) -> dict:
         )
         symcc_harness_run = run_program(symcc_harness_run_cmd, json_output_file=symcc_harness_json)
         result["pipeline_methods"].append(symcc_stage)
+        record_stage_seconds(result, symcc_stage, symcc_harness_run.get("elapsed_seconds"))
         stage_payload = symcc_harness_run.get("parsed_output") or {
             "returncode": symcc_harness_run["returncode"],
             "stdout": symcc_harness_run["stdout"],
@@ -1268,6 +1303,8 @@ def main() -> None:
 
     try:
         result = run_input_dependent_solver(args)
+        attach_solved_by(result, derive_dependent_solved_by)
+        attach_observability(result, "dependent", args)
         summary = build_solver_summary(args, result)
         output_dir = Path(result["output_dir"])
         summary_path = output_dir / "summary.json"

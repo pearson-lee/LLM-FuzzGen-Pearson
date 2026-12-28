@@ -23,6 +23,7 @@ from blocker_process.blocker_artifacts import blocker_log_filename, blocker_stag
 from blocker_process.coverage_utils import get_line_execution_count
 from blocker_process.dependent.format_inference import FormatInfo, infer_input_format
 from blocker_process.dependent.format_strategies import build_format_strategy_notes
+from blocker_process.solver_observability import SeedgenTimeline
 import config.config as config
 
 try:
@@ -2308,6 +2309,7 @@ def run_seed_generation(args: argparse.Namespace) -> dict:
     oss_fuzz = OSSFuzz()
     fuzzer_name = Path(args.fuzz_file).stem
 
+    timeline = SeedgenTimeline(output_dir / "progress.json")
     previous_generator_code = ""
     previous_rationale = ""
     previous_analysis_summary: list[str] = []
@@ -2330,6 +2332,7 @@ def run_seed_generation(args: argparse.Namespace) -> dict:
     for iteration_index in range(1, effective_max_iterations + 1):
         iteration_dir = output_dir / f"iter_{iteration_index:02d}"
         iteration_dir.mkdir(parents=True, exist_ok=True)
+        timeline.begin(iteration_index)
 
         prompt = build_iteration_prompt(
             base_prompt=base_prompt,
@@ -2361,7 +2364,7 @@ def run_seed_generation(args: argparse.Namespace) -> dict:
             iteration_dir,
         )
         logging.info("Seed generator LLM thread_id=%s", llm_thread_id)
-        response_text = llm.generate(prompt, thread_id=llm_thread_id)
+        response_text = timeline.call("llm_s", llm.generate, prompt, thread_id=llm_thread_id)
         if not response_text:
             raise RuntimeError(f"Empty LLM response on iteration {iteration_index}.")
 
@@ -2406,7 +2409,7 @@ def run_seed_generation(args: argparse.Namespace) -> dict:
                     generation_mode=generation_mode,
                 )
                 (iteration_dir / f"fix_prompt_{fix_attempt_index:02d}.txt").write_text(fix_prompt, encoding="utf-8")
-                candidate_response_text = llm.generate(fix_prompt, thread_id=llm_thread_id)
+                candidate_response_text = timeline.call("llm_s", llm.generate, fix_prompt, thread_id=llm_thread_id)
                 if not candidate_response_text:
                     raise RuntimeError(
                         f"Empty LLM repair response on iteration {iteration_index}, fix attempt {fix_attempt_index}."
@@ -2446,7 +2449,9 @@ def run_seed_generation(args: argparse.Namespace) -> dict:
                     saved_seed_paths = save_sample_seeds(iteration_dir, sample_seeds, format_info)
                 except Exception as exc:
                     logging.warning("Failed to persist sample seeds on iteration %d: %s", iteration_index, exc)
-            validation_result = validate_generator(
+            validation_result = timeline.call(
+                "validate_s",
+                validate_generator,
                 generator_path,
                 iteration_dir,
                 materialized_dir_name=(
@@ -2495,7 +2500,7 @@ def run_seed_generation(args: argparse.Namespace) -> dict:
                 format_hint=previous_format_hint,
             )
             (iteration_dir / "fresh_fallback_prompt.txt").write_text(fallback_prompt, encoding="utf-8")
-            fallback_response_text = llm.generate(fallback_prompt, thread_id=llm_thread_id)
+            fallback_response_text = timeline.call("llm_s", llm.generate, fallback_prompt, thread_id=llm_thread_id)
             if not fallback_response_text:
                 raise RuntimeError(
                     f"Empty LLM response on iteration {iteration_index} fresh-mode fallback."
@@ -2534,7 +2539,9 @@ def run_seed_generation(args: argparse.Namespace) -> dict:
                     logging.warning(
                         "Failed to persist fallback sample seeds on iteration %d: %s", iteration_index, exc
                     )
-            validation_result = validate_generator(
+            validation_result = timeline.call(
+                "validate_s",
+                validate_generator,
                 generator_path,
                 iteration_dir,
                 materialized_dir_name="materialized_by_generator_fresh_fallback",
@@ -2657,7 +2664,9 @@ def run_seed_generation(args: argparse.Namespace) -> dict:
                     triggering_records,
                 )
                 if triggering_records:
-                    baseline_evaluation = evaluate_iteration_with_coverage(
+                    baseline_evaluation = timeline.call(
+                        "baseline_eval_s",
+                        evaluate_iteration_with_coverage,
                         oss_fuzz=oss_fuzz,
                         project_name=args.project_name,
                         fuzzer_name=fuzzer_name,
@@ -2690,7 +2699,9 @@ def run_seed_generation(args: argparse.Namespace) -> dict:
                     representative_snapshot_dir,
                     selected_representatives,
                 )
-                representative_results = evaluate_representative_seed_records(
+                representative_results = timeline.call(
+                    "rep_eval_s",
+                    evaluate_representative_seed_records,
                     oss_fuzz=oss_fuzz,
                     project_name=args.project_name,
                     fuzzer_name=fuzzer_name,
@@ -2710,7 +2721,9 @@ def run_seed_generation(args: argparse.Namespace) -> dict:
                     post_merge_snapshot_dir,
                     triggering_records + generated_records,
                 )
-                post_merge_evaluation = evaluate_iteration_with_coverage(
+                post_merge_evaluation = timeline.call(
+                    "post_merge_eval_s",
+                    evaluate_iteration_with_coverage,
                     oss_fuzz=oss_fuzz,
                     project_name=args.project_name,
                     fuzzer_name=fuzzer_name,
@@ -2901,6 +2914,18 @@ def run_seed_generation(args: argparse.Namespace) -> dict:
             "format_info": format_info.to_prompt_mapping(),
         }
         iterations.append(iteration_record)
+        timeline.note(
+            diagnosis=diagnosis.get("diagnosis_code"),
+            status=iteration_status,
+            generated_seeds=generated_seed_count,
+            rep_count=len(representative_results),
+            fix_attempts=fix_attempts_used,
+            max_seed_bytes=validation_metadata.get("largest_seed_size_bytes"),
+            families={
+                str(item.get("family"))[:40]: [item.get("max_branch_hit_count"), item.get("max_blocked_side_hit_count")]
+                for item in (family_summary.get("ranked_families") or [])[:4]
+            },
+        )
 
         score = (
             int(iteration_status == "solved") * 1_000_000
@@ -3105,6 +3130,7 @@ def run_seed_generation(args: argparse.Namespace) -> dict:
         "recommended_symcc_selection_reason": symcc_handoff_bundle.get("selection_reason", ""),
         "iterations": iterations,
         "format_info": format_info.to_prompt_mapping(),
+        "timing_summary": timeline.summary(),
     }
 
 

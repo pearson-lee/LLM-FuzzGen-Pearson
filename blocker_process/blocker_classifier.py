@@ -941,10 +941,12 @@ def classify_blocker(args: argparse.Namespace, execute_pipeline: bool = True) ->
     try:
         args = apply_blocker_payload(args)
         with scoped_file_logging(args.function_name, getattr(args, "log_dir", None), args.branch_line_number):
+            context_started_at = time.monotonic()
             args = auto_resolve_context_files(args)
             args = auto_collect_callpath_context(args)
             log_collection_status(args)
             args = enrich_classification_args(args)
+            context_collection_seconds = time.monotonic() - context_started_at
 
             if not TEMPLATE_PATH.exists():
                 raise FileNotFoundError(f"Template missing: {TEMPLATE_PATH}")
@@ -953,6 +955,7 @@ def classify_blocker(args: argparse.Namespace, execute_pipeline: bool = True) ->
             prompt = format_prompt(template, args)
             logging.info("================ Generated Prompt ================\n%s\n", prompt)
 
+            classification_started_at = time.monotonic()
             llm = LLMClient(
                 backend=args.backend,
                 model_name=args.model,
@@ -1027,6 +1030,8 @@ def classify_blocker(args: argparse.Namespace, execute_pipeline: bool = True) ->
                 "parsed_result": result,
                 "dependency_result": dependency_result,
                 "reason": reason,
+                "context_collection_seconds": round(context_collection_seconds, 2),
+                "classification_seconds": round(time.monotonic() - classification_started_at, 2),
             }
 
             if not execute_pipeline:
@@ -1103,10 +1108,12 @@ def classify_blocker(args: argparse.Namespace, execute_pipeline: bool = True) ->
                 _dep_args = build_seed_generation_args(args)
                 if getattr(args, "output_root", None):
                     _dep_args.extend(["--output-root", args.output_root])
+                solver_started_at = time.monotonic()
                 pipeline_output = run_program(
                     MODULE_ROOT / "dependent" / "input_dependent_solver.py",
                     _dep_args,
                 )
+                output["solver_seconds"] = round(time.monotonic() - solver_started_at, 2)
                 output["pipeline_returncode"] = pipeline_output["returncode"]
                 output["pipeline_output"] = pipeline_output
                 output["pipeline_methods"] = _infer_pipeline_methods(dependency_result, pipeline_output)
@@ -1135,10 +1142,12 @@ def classify_blocker(args: argparse.Namespace, execute_pipeline: bool = True) ->
                 _indep_args = build_input_independent_solver_args(args)
                 if getattr(args, "output_root", None):
                     _indep_args.extend(["--output-root", str(Path(args.output_root) / "independent_target")])
+                solver_started_at = time.monotonic()
                 pipeline_output = run_program(
                     MODULE_ROOT / "independent" / "input_independent_solver.py",
                     _indep_args,
                 )
+                output["solver_seconds"] = round(time.monotonic() - solver_started_at, 2)
                 output["pipeline_returncode"] = pipeline_output["returncode"]
                 output["pipeline_output"] = pipeline_output
                 output["pipeline_methods"] = _infer_pipeline_methods(dependency_result, pipeline_output)

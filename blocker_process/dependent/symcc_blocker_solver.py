@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import collections
 import json
 import os
 import re
@@ -63,6 +64,9 @@ class CoverageResult:
     branch_hit_count: int
     blocked_side_hit_count: int
     blocked_side_line_reached: bool
+    # (column, true_count, false_count) per sub-condition of the branch line, from
+    # ``llvm-cov -show-branches=count``. Empty when the report has no branch regions.
+    regions: tuple = ()
 
 
 class CoverageOracleError(RuntimeError):
@@ -372,6 +376,94 @@ def get_line_execution_count(report: str, line_no: int) -> str:
             if len(parts) >= 2:
                 return parts[1].strip()
     return ""
+
+
+_BRANCH_REGION_RE = re.compile(
+    r"Branch \((\d+):(\d+)\):\s*\[True:\s*([0-9.]+[kMGT]?),\s*False:\s*([0-9.]+[kMGT]?)\]"
+)
+_SOURCE_LINE_RE = re.compile(r"^\s*\d+\|")
+NATIVE_SEED_DIRNAME = "harness_native_seeds"
+MAX_NATIVE_LEDGER_SEEDS = 8
+
+
+def parse_branch_regions(report: str, line_no: int) -> list[tuple[int, int, int]]:
+    """Sub-condition counts of one source line from an llvm-cov report.
+
+    llvm-cov prints ``|  Branch (8:24): [True: 3, False: 0]`` under each source line that
+    has branch regions; folded/ignored regions do not match and are skipped. Conditions that
+    span several source lines are attributed to the line they start on, so a multi-line
+    ``if`` yields only its first line's regions.
+    """
+    regions: list[tuple[int, int, int]] = []
+    in_target_line = False
+    prefix = f"{line_no}|"
+    for raw in report.splitlines():
+        if _SOURCE_LINE_RE.match(raw):
+            in_target_line = raw.lstrip().startswith(prefix)
+            continue
+        if not in_target_line:
+            continue
+        match = _BRANCH_REGION_RE.search(raw)
+        if match and int(match.group(1)) == line_no:
+            regions.append((int(match.group(2)), normalize_count(match.group(3)), normalize_count(match.group(4))))
+    return regions
+
+
+def region_outcomes(regions: tuple | list) -> frozenset[str]:
+    """Observed ``"<column>:T"`` / ``"<column>:F"`` outcomes of the target line's sub-conditions.
+
+    Polarity-free on purpose: the blocked side may need a sub-condition to be true (``&&`` chain)
+    or false (``if (v == NULL) return;`` guard), and llvm-cov cannot tell which.
+    """
+    outcomes: set[str] = set()
+    for column, true_count, false_count in regions:
+        if true_count > 0:
+            outcomes.add(f"{column}:T")
+        if false_count > 0:
+            outcomes.add(f"{column}:F")
+    return frozenset(outcomes)
+
+
+def summarize_subconditions(baseline_results: list, evaluations: list) -> dict | None:
+    """Did SymCC candidates exercise outcomes of the target line that the starting seeds never did?
+
+    A candidate *progressed* when it observed at least one (sub-condition, outcome) pair absent
+    from every starting seed that reached the line. Only runs that executed the branch line
+    count (llvm-cov prints all-zero regions for runs that did not; those go to ``not_reached``).
+    Observation only.
+    """
+    baseline = [r for r in baseline_results if getattr(r, "regions", ())]
+    candidates = [e.coverage for e in evaluations if e.coverage is not None and e.coverage.regions]
+    if not baseline and not candidates:
+        return None
+    baseline_reached = [r for r in baseline if r.branch_hit_count > 0]
+    reached = [c for c in candidates if c.branch_hit_count > 0]
+    baseline_outcomes: set[str] = set()
+    for result in baseline_reached:
+        baseline_outcomes |= region_outcomes(result.regions)
+    all_outcomes = set(baseline_outcomes)
+    novel_counts = []
+    for result in reached:
+        outcomes = region_outcomes(result.regions)
+        all_outcomes |= outcomes
+        novel_counts.append(len(outcomes - baseline_outcomes))
+    widest = max(baseline + candidates, key=lambda r: len(r.regions))
+    return {
+        "regions": len(widest.regions),
+        "columns": [column for column, _t, _f in widest.regions][:12],
+        "baseline": {"seeds": len(baseline), "reached_branch": len(baseline_reached),
+                     "outcomes": sorted(baseline_outcomes)[:24]},
+        "candidates": {
+            "with_regions": len(candidates),
+            "reached_branch": len(reached),
+            "not_reached": len(candidates) - len(reached),
+            "progressed": sum(1 for count in novel_counts if count > 0),
+            "max_novel": max(novel_counts, default=None),
+            "novel_histogram": {str(count): n for count, n in sorted(collections.Counter(novel_counts).items())},
+        },
+        "outcome_coverage": {"possible": 2 * len(widest.regions), "baseline": len(baseline_outcomes),
+                             "after": len(all_outcomes)},
+    }
 
 
 def _normalized_source_line(path: Path, line_no: int) -> str:
@@ -1567,6 +1659,7 @@ def _measure_seed_coverage(
 
     branch_raw = get_line_execution_count(report, branch_line)
     blocked_raw = get_line_execution_count(report, blocked_side_line)
+    regions = tuple(parse_branch_regions(report, branch_line)) if branch_raw else ()
     if not branch_raw:
         unfiltered_cmd = [
             llvm_cov,
@@ -1611,6 +1704,7 @@ def _measure_seed_coverage(
         branch_hit_count=branch_count,
         blocked_side_hit_count=blocked_count,
         blocked_side_line_reached=blocked_count > 0,
+        regions=regions,
     )
 
 
@@ -1761,6 +1855,71 @@ def evaluate_generated_harness_fidelity(
         "branch_hit_count": None,
         "blocked_side_hit_count": None,
         "errors": errors,
+    }
+
+
+def evaluate_native_seed_ledger(
+    *,
+    seeds: list[Path],
+    coverage_bin: Path,
+    branch_source: Path,
+    coverage_source: str | None,
+    branch_line: int,
+    blocked_side_line: int,
+    target_args: str,
+    input_mode: str,
+    timeout_sec: int,
+    coverage_dir: Path,
+    keep_report: bool,
+    llvm_profdata: str,
+    llvm_cov: str,
+) -> dict | None:
+    """Per-seed outcome of the seeds the LLM wrote *for the generated harness itself*.
+
+    The fidelity check stops at the first seed that reaches the branch, and the original-corpus
+    seeds are tried before these, so a harness whose own seeds are all invalid can still pass
+    it. This measures every native seed (observation only; it never affects the verdict).
+    """
+    native = [seed for seed in seeds if seed.parent.name == NATIVE_SEED_DIRNAME and seed.is_file()]
+    native = native[:MAX_NATIVE_LEDGER_SEEDS]
+    if not native:
+        return None
+    entries: list[dict] = []
+    for index, seed in enumerate(native, start=1):
+        entry: dict = {"name": seed.name, "size": seed.stat().st_size}
+        try:
+            result = evaluate_seed_with_coverage(
+                coverage_bin=coverage_bin,
+                branch_source=branch_source,
+                coverage_source=coverage_source,
+                branch_line=branch_line,
+                blocked_side_line=blocked_side_line,
+                seed_path=seed,
+                target_args=target_args,
+                input_mode=input_mode,
+                timeout_sec=timeout_sec,
+                coverage_dir=coverage_dir / f"native_{index:02d}",
+                keep_report=keep_report,
+                llvm_profdata=llvm_profdata,
+                llvm_cov=llvm_cov,
+            )
+            entry.update(
+                branch=result.branch_hit_count,
+                blocked=result.blocked_side_hit_count,
+                outcomes=sorted(region_outcomes(result.regions)),
+                regions=[list(region) for region in result.regions[:8]],
+            )
+        except Exception as exc:  # observation only: a failing seed must not change the verdict
+            entry["error"] = " ".join(str(exc).split())[:160]
+        entries.append(entry)
+    measured = [entry for entry in entries if "error" not in entry]
+    return {
+        "n": len(entries),
+        "measured": len(measured),
+        "branch": sum(1 for entry in measured if entry["branch"] > 0),
+        "blocked": sum(1 for entry in measured if entry["blocked"] > 0),
+        "outcomes": sorted(set().union(*(set(entry["outcomes"]) for entry in measured))) if measured else [],
+        "seeds": entries,
     }
 
 
@@ -1925,6 +2084,26 @@ def main() -> int:
             llvm_profdata=llvm_profdata,
             llvm_cov=llvm_cov,
         )
+        try:
+            ledger = evaluate_native_seed_ledger(
+                seeds=fidelity_seeds,
+                coverage_bin=coverage_bin,
+                branch_source=branch_source,
+                coverage_source=coverage_source,
+                branch_line=args.branch_line,
+                blocked_side_line=args.blocked_side_line,
+                target_args=args.target_args,
+                input_mode=args.input_mode,
+                timeout_sec=args.timeout_sec,
+                coverage_dir=work_dir / "coverage" / "native_seed_ledger",
+                keep_report=args.keep_coverage_reports,
+                llvm_profdata=llvm_profdata,
+                llvm_cov=llvm_cov,
+            )
+            if ledger:
+                fidelity_result["native_seed_ledger"] = ledger
+        except Exception as exc:  # observation only
+            log(f"[warn] native seed ledger skipped: {exc}")
 
         log("HARNESS_FIDELITY_JSON=" + json.dumps(fidelity_result, ensure_ascii=False))
         if fidelity_result["status"] == "unknown":
@@ -2054,7 +2233,14 @@ def main() -> int:
         )
     final_corpus = exploration.corpus
     log(f"[info] total retained corpus after SymCC: {len(final_corpus)}")
-    log("SYMCC_EXPLORATION_JSON=" + json.dumps(exploration.to_json_dict(), ensure_ascii=False))
+    exploration_json = exploration.to_json_dict()
+    try:
+        subcondition = summarize_subconditions(baseline_results, exploration.evaluations)
+        if subcondition:
+            exploration_json["subcondition"] = subcondition
+    except Exception as exc:  # observation only
+        log(f"[warn] sub-condition summary skipped: {exc}")
+    log("SYMCC_EXPLORATION_JSON=" + json.dumps(exploration_json, ensure_ascii=False))
 
     reached_results = [result for result in baseline_results if result.blocked_side_line_reached]
     if supplement_reached is not None:
