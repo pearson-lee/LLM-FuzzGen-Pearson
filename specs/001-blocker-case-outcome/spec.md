@@ -8,7 +8,7 @@
 
 **Input**: 使用者的《Blocker Solver 架構改版總覽》（[原文](../../docs/reference/blocker_solver_overview_20261130.md)）中的「改變主軸」與「Still in discussion」，並限定範圍為：「一個被選中的 blocker 走完新流程，一定得到有理由的結局，而且只有 coverage 能判定成功」
 
-名詞（blocker、翻轉、候選、結局）以 [domain_spec.md](../../docs/domain_spec.md) 第 1 節為準。
+名詞定義見下方 Key Entities。歷史數字由 `experiments/*/blocker_attempts.jsonl` 計算，只計 `blocker_pipeline_result`，共 354 筆。
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -51,7 +51,7 @@
 
 求解過程根據前一次失敗停在哪一關、為什麼失敗來修正下一次嘗試，直到成功、沒有進展或預算用完。
 
-**Why this priority**: 158 個歷史成功中有 157 個來自改 harness（[EV-001](../../docs/evidence/EV-001-legacy-baseline.md)），這是最可能提高成功數的地方。但多輪是否更好**尚未證實**，要先由 [S1](../../docs/tasks/S1-agent-spike.md) 回答。
+**Why this priority**: 158 個歷史成功中有 157 個來自改 harness，這是最可能提高成功數的地方。但多輪是否更好**尚未證實**，要先用少數案例做小實驗回答。
 
 **Independent Test**: 安排第一次失敗、第二次成功的情況，確認第二次嘗試前收到第一次的失敗原因。
 
@@ -66,7 +66,7 @@
 
 求解前先判斷 blocker 值不值得解。確定不可解的直接結案，拿不準的一律放行。
 
-**Why this priority**: 失敗的嘗試占了 77% 的時間（EV-001）。排在後面是因為目前沒有 Independent 失敗的標註，還量不出誤擋率（[EV-005](../../docs/evidence/EV-005-ground-truth-coverage.md)）。
+**Why this priority**: 失敗的嘗試占了 77% 的時間。排在後面是因為目前沒有 Independent 失敗的標註（`ground_truth/` 的 66 個案例全部來自 Dependent 失敗），還量不出誤擋率。
 
 **Independent Test**: 對歷史上成功過的 blocker 執行判斷，確認沒有一個被擋下。
 
@@ -131,6 +131,9 @@
 
 ### Key Entities
 
+- **Blocker**：分支行有被執行，但其中一側從未執行的位置。未執行的那側稱為 blocked side
+- **翻轉**：coverage 顯示 blocked side 已被執行，是成功的唯一依據
+- **候選**：一次提交驗證的 harness 或輸入
 - **案件**：一個 blocker 從被選中到結案的完整紀錄，包含每次嘗試、預算使用與結局
 - **嘗試**：一次提交的候選，以及它停在哪一關、為什麼
 - **結局**：成功寫回、暫時擱置或確認不可解，附理由
@@ -149,15 +152,15 @@
 
 ## Assumptions
 
-以下是暫用的預設值，不是使用者已確認的決定。編號對應 [未定案問題](../../docs/decisions/README.md)。
+以下是暫用的預設值，不是使用者已確認的決定，會在 clarify 時逐一確認。
 
-- 每個案件的上限是 45 分鐘、24 次 LLM 呼叫、12 次編譯，先到先停（D3）
-- 停滯是指連續 3 次停在同一關且失敗原因相同（D1，待 S1 驗證）
-- 環境故障最多重試 2 次（D10）
-- 沒有獨立審查之前，翻轉就寫回；主張不可解的一律暫時擱置（D6）
+- 每個案件的上限是 45 分鐘、24 次 LLM 呼叫、12 次編譯，先到先停
+- 停滯是指連續 3 次停在同一關且失敗原因相同（推測值，待小實驗驗證）
+- 環境故障最多重試 2 次
+- 沒有獨立審查之前，翻轉就寫回；主張不可解的一律暫時擱置
 - 一次處理一個 blocker，沿用現有的選擇與寫回方式
 
 **相依**
 
 - 固定案例需要實驗機上的 corpus，是否還在尚未確認。若已遺失，Story 2 要先重新產生
-- Story 3 要等 S1 的結論
+- Story 3 要等小實驗的結論

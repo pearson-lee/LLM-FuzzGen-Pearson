@@ -1,7 +1,6 @@
 # LLM-FuzzGen Constitution
 
-只放每份 spec 都必須遵守的原則。操作細節見 [AGENTS.md](../../AGENTS.md)，領域規則見
-[domain_spec.md](../../docs/domain_spec.md)，這裡不重複。
+只放每份 spec 都必須遵守的原則。單一功能的需求與名詞寫在 `specs/`，這裡不重複。
 
 ## Core Principles
 
@@ -33,8 +32,7 @@
 
 ## 開發流程
 
-`specify → clarify` 完成並由使用者確認後，才進入 `plan`。進行狀態只記在
-[docs/tasks.md](../../docs/tasks.md)。
+`specify → clarify` 完成並由使用者確認後，才進入 `plan`。
 
 ## Governance
 
