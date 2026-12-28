@@ -34,6 +34,9 @@
 - Q: 第一版試驗用幾個 blocker、怎麼挑，達到什麼結果算通過？ → A: 24 個，8 個專案各選 1 個歷史成功、1 個輸入相關的失敗、1 個輸入無關的失敗；每個案例都有完整紀錄，且新版成功數不低於舊版
 - Q: 主 agent 達到上限，仍沒有翻轉、判定或不可解主張時，怎麼結束？ → A: 記為未解開並結束，不交給現有 solver
 - Q: 紀錄是否要標明每個成功是誰解開的？ → A: 要，分成主 agent、seed_probe 子 agent 與現有 solver
+- Q: 新版是否保留現有的 triage 與分類？ → A: 不跑，選中的 blocker 直接進主 agent
+- Q: seed 翻轉後怎麼寫回？ → A: 在原本的 harness 上能翻轉就只寫回 seed；只在改過的 harness 上有效時，harness 先通過全部檢查，再和 seed 一起寫回
+- Q: 已翻轉或分支行沒執行、執行當掉、中途被中斷時怎麼處理？ → A: 依序為不啟動主 agent；算沒通過執行健全性檢查並回傳原因；不寫回、清掉候選並記為中斷
 
 ## 範圍
 
@@ -51,7 +54,7 @@
 
 | 功能 | 總覽 | 與第一版的關係 |
 | --- | --- | --- |
-| Gate（規則＋1 次 LLM） | L66–73 | 第一版沿用現有流程進場 |
+| Gate（規則＋1 次 LLM） | L66–73 | 第一版沒有 Gate，選中的 blocker 直接進主 agent（FR-036） |
 | SeedPrecheck | L75–83 | 第一版只由主 agent 決定何時試輸入 |
 | Reviewer | L106–110 | 總覽標註「優先低」。第一版的不可解主張只記錄，不審查 |
 | Park／Archive、喚醒、經驗回饋 | L112–118 | 第一版的 `lessons` 只讀取過去的求解紀錄 |
@@ -63,7 +66,7 @@ fuzzing 流程、覆蓋率報告的更新方式、Selector、解 blocker 時暫�
 
 ### 與總覽的差異
 
-總覽 L31 要換掉「triage → classify → dependent／independent」兩條路。依使用者對第一版的說明，第一版保留分類之後的現有處理階段，由主 agent 取代分類判斷。兩條路的去留在後續版本處理。
+總覽 L31 要換掉「triage → classify → dependent／independent」兩條路。依使用者對第一版的說明，第一版保留分類之後的現有處理階段，由主 agent 取代 triage 與分類。兩條路的去留在後續版本處理。
 
 總覽要求 harness 寫回前先經過 Reviewer（L57、L59）。第一版沒有 Reviewer，改為通過檢查就寫回（FR-020）；加入 Reviewer 後再恢復總覽的作法。
 
@@ -145,9 +148,10 @@ fuzzing 流程、覆蓋率報告的更新方式、Selector、解 blocker 時暫�
 
 - 主 agent 修改過 harness 之後才判定：判定與交接都以原本的 harness 為準，只在改過的版本上得到的執行結果不能當作證據
 - 判定被退回後，主 agent 再次提出判定，但結論不同：以被接受的那一次為準
-- 輪到這個 blocker 時已經翻轉，或分支行根本沒有執行
-- 候選通過編譯，但執行就當掉
-- 執行到一半被中斷
+- 輪到這個 blocker 時已經翻轉，或分支行根本沒有執行：不啟動主 agent，記錄原因（FR-037）
+- seed 只在主 agent 改過的 harness 上有效：harness 與 seed 一起寫回（FR-038）
+- 候選通過編譯，但執行就當掉：把原因回傳主 agent（FR-039）
+- 執行到一半被中斷：不寫回，清掉候選（FR-040）
 
 ## Requirements *(mandatory)*
 
@@ -155,6 +159,8 @@ fuzzing 流程、覆蓋率報告的更新方式、Selector、解 blocker 時暫�
 
 **主 agent**
 
+- **FR-036**: 新版 MUST NOT 執行現有的 triage 與分類，選中的 blocker 直接進主 agent [使用者]
+- **FR-037**: 輪到某個 blocker 時，若已經翻轉或分支行根本沒執行，系統 MUST NOT 啟動主 agent，MUST 記錄原因，且不計入成功 [使用者]
 - **FR-001**: 分析 blocker 與修改 harness MUST 由同一個 agent 負責，過程中得到的資訊不因交接而遺失 [原 L87、L89]
 - **FR-002**: 主 agent MUST 能收到每次驗證失敗的原因，並據此再次修改 [原 L87、L104]
 - **FR-003**: 主 agent 一開始 MUST 只收到精簡資料（8k tokens 以內），其他資料用工具自行查詢 [原 L90]
@@ -199,6 +205,9 @@ fuzzing 流程、覆蓋率報告的更新方式、Selector、解 blocker 時暫�
 - **FR-018**: 是否翻轉 MUST 只由 coverage 判定 [原 L104]
 - **FR-019**: 寫回 MUST NOT 開放給任何 agent，只由流程最後一步執行 [原 L202]
 - **FR-020**: 第一版中，主 agent 的 harness 通過 FR-017 的全部檢查後 MUST 直接寫回，不需要 Reviewer；每個寫回的 harness 與檢查紀錄 MUST 保留，供之後審查 [使用者]。交接後由現有 solver 產生的 harness，照現有方式寫回
+- **FR-038**: seed 在原本的 harness 上能翻轉時，MUST 只寫回 seed；只在主 agent 改過的 harness 上有效時，該 harness MUST 先通過 FR-017 的全部檢查，再和 seed 一起寫回 [使用者]
+- **FR-039**: 候選通過編譯但執行就當掉時，MUST 視為沒通過執行健全性檢查，並把原因回傳主 agent [使用者]
+- **FR-040**: 執行到一半被中斷時，MUST NOT 寫回，MUST 清掉候選並記為中斷 [使用者]。能否從中斷處接著執行，在規劃階段決定
 - **FR-021**: 沒有寫回的候選，結束後 MUST NOT 留在專案中 [推，由 L202 推導]
 
 **紀錄與比較**
@@ -255,7 +264,7 @@ seed_probe 子 agent 屬於第一版，見 FR-026、FR-027。
 - **翻轉**：coverage 顯示 blocked side 已被執行
 - **輸入相關（Input Dependent）**：在原本的 harness 下，輸入內容可以控制該分支條件。沿用現有分類的定義
 - **輸入無關（Input Independent）**：在原本的 harness 下，只改輸入無法滿足條件，例如需要修改 harness，或只有在系統資源、環境失敗時才會發生。**不等於不可解**
-- **候選**：一次提交驗證的 harness
+- **候選**：一次提交驗證的 harness，可以附帶 seed
 - **判定**：主 agent 對輸入相關或無關的結論，附分支條件的值的來源與至少一項實際執行結果；接受後就交接，不能再改
 - **工具**：主 agent 或其他角色可以呼叫的單一能力
 
@@ -319,6 +328,7 @@ SC-004 的案例由 8 個專案各選 1 個歷史成功、1 個輸入相關的�
 | 停滯的判斷方式與呼叫上限的確切數字 | L90 |
 | seed_probe 的排序方式、是否改為 encoder／decoder | L95、L232 |
 | SymCC 何時介入 | L233 |
+| 中斷後能否接著執行 | L126 |
 | Park 如何回饋主 agent、分層 queue | L255–257 |
 
 ## Agent 建議
@@ -333,6 +343,6 @@ SC-004 的案例由 8 個專案各選 1 個歷史成功、1 個輸入相關的�
 ## Assumptions
 
 - 一次處理一個 blocker [原 L32]
-- 第一版之前與之後的流程沿用現有程式，除非待釐清事項另有決定
+- 選出 blocker 之前，以及寫回之後的流程，沿用現有程式
 - SC-004 的歷史案例要還原到當時的起點，需要實驗機上的 corpus，**是否還在尚未確認**。若已遺失，要改從目前仍卡住的 blocker 中挑選
 - 真實執行需要 OSS-Fuzz build 環境、模型存取權限與既有 corpus，目前的雲端環境沒有後兩者
