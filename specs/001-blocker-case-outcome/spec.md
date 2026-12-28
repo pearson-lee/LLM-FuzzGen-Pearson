@@ -27,6 +27,7 @@
 - Q: 主 agent 判定輸入無關後，由誰繼續改 harness？ → A: 交給現有的 independent solver（判定輸入相關時，交給現有的 dependent solver）
 - Q: 第一版沒有 Reviewer 時，主 agent 翻轉的 harness 可以直接寫回嗎？ → A: 通過編譯、語意、執行健全性與 coverage 檢查就寫回，並保留 harness 與紀錄供之後審查
 - Q: 第一版試驗用什麼標準算通過？ → A: 先用一組選定的 blocker 試驗，新舊版各跑一次，逐案比較；三項標準保留為整體改版的驗收
+- Q: `seed_probe`、`submit_infeasibility_claim`、`lessons` 在第一版要做到什麼程度？ → A: `seed_probe` 連同子 agent 做完整；`submit_infeasibility_claim` 只記錄主張與理由並結束求解，不歸檔；`lessons` 只讀取過去的求解紀錄，不做自動回饋
 
 ## 範圍
 
@@ -34,6 +35,7 @@
 
 - 總覽「工具一覽」（L153–200）的全部工具
 - 主 agent：分析 blocker、修改 harness、呼叫工具、依回饋多輪修正
+- seed_probe 子 agent：由主 agent 呼叫，批次產生並試驗輸入
 - 主 agent 隨時可以判定輸入相關或輸入無關，之後交給現有程式處理
 - 新舊版可以用指令切換（使用者 2026-12-26 的要求）
 
@@ -44,10 +46,9 @@
 | 功能 | 總覽 | 與第一版的關係 |
 | --- | --- | --- |
 | Gate（規則＋1 次 LLM） | L66–73 | 第一版沿用現有流程進場 |
-| SeedPrecheck | L75–83 | 決定要不要先試輸入 |
-| 完整的 seed_probe 子 agent | L92–98 | 第一版的 `seed_probe` 工具需要它，見待釐清 |
-| Reviewer | L106–110 | 總覽標註「優先低」 |
-| Park／Archive、喚醒、經驗回饋 | L112–118 | `lessons` 工具需要有經驗來源 |
+| SeedPrecheck | L75–83 | 第一版只由主 agent 決定何時試輸入 |
+| Reviewer | L106–110 | 總覽標註「優先低」。第一版的不可解主張只記錄，不審查 |
+| Park／Archive、喚醒、經驗回饋 | L112–118 | 第一版的 `lessons` 只讀取過去的求解紀錄 |
 | SymCC 改為有條件使用 | L214、L228 | 工具在第一版，使用時機未定 |
 
 ### 本次改版不包含 [原 L28–33]
@@ -111,7 +112,8 @@ fuzzing 流程、覆蓋率報告的更新方式、Selector、解 blocker 時暫�
 
 1. **Given** 一個已知結果的 blocker，**When** 單獨執行任一工具，**Then** 得到正確結果或明確的錯誤
 2. **Given** 主 agent 嘗試寫入允許範圍以外的位置，**When** 執行工具，**Then** 被拒絕
-3. **Given** 工具逾時或失敗，**When** 回覆主 agent，**Then** 內容能分辨是工具失敗，還是 blocker 沒有翻轉
+3. **Given** 主 agent 提出不可解主張，**When** 結束求解，**Then** 紀錄中有主張與理由，且這個 blocker 沒有被歸檔
+4. **Given** 工具逾時或失敗，**When** 回覆主 agent，**Then** 內容能分辨是工具失敗，還是 blocker 沒有翻轉
 
 ---
 
@@ -165,6 +167,10 @@ fuzzing 流程、覆蓋率報告的更新方式、Selector、解 blocker 時暫�
 - **FR-014**: 寫入候選 harness 時 MUST 只能寫到允許的位置 [原 L186]
 - **FR-015**: 會改變 build 目錄的操作 MUST 一次只執行一個 [原 L32、L143]
 - **FR-016**: LLM 寫的程式 MUST 在隔離環境執行，不能直接在主機上執行 [原 L176]
+- **FR-026**: 主 agent 在分析中或改完 harness 後 MUST 能呼叫 seed_probe 子 agent [使用者、原 L97]。翻轉就送驗證，沒翻轉就把結果交回主 agent [推，由 L82 推導]
+- **FR-027**: seed_probe 子 agent MUST 批次產生輸入，依「走到 blocker 前哪一步」排序，挑最接近的繼續改；排序做法在規劃階段設計 [使用者、原 L94–95]
+- **FR-028**: 主 agent 提出不可解主張時，系統 MUST 記錄主張與理由並結束求解，且 MUST NOT 因此歸檔 [使用者]
+- **FR-029**: `lessons` MUST 能讀取同一個函式或檔案過去的求解紀錄；第一版不自動產生或回饋經驗 [使用者]
 
 | 類別 | 工具 | 總覽 |
 | --- | --- | --- |
@@ -198,13 +204,13 @@ fuzzing 流程、覆蓋率報告的更新方式、Selector、解 blocker 時暫�
 - **LR-002**: 拿不準時一律放行 [原 L73]
 - **LR-003**: 判斷理由 MUST 傳給後面的階段 [原 L72]
 
-**SeedPrecheck 與 seed_probe**
+**SeedPrecheck**
+
+seed_probe 子 agent 屬於第一版，見 FR-026、FR-027。
 
 - **LR-004**: SeedPrecheck 不使用 LLM，決定 skip、micro_probe 或 probe [原 L75–81]
 - **LR-005**: micro_probe 為 1 輪、最多 16 個輸入，有進展就升級；probe 最多 5 輪、每輪最多 64 個 [原 L80–81]
 - **LR-006**: 翻轉就送驗證，沒翻轉就把結果交給主 agent [原 L82]
-- **LR-007**: 主 agent 在分析中或改完 harness 後也能呼叫 seed_probe [原 L97]
-- **LR-008**: 輸入依「走到 blocker 前哪一步」排序，挑最接近的繼續改；做法未定，但一定要設計 [原 L94–95]
 
 **Reviewer**
 
@@ -271,15 +277,13 @@ fuzzing 流程、覆蓋率報告的更新方式、Selector、解 blocker 時暫�
 
 ### 影響需求，需要使用者決定
 
-
-1. `seed_probe` 工具要呼叫子 agent（L200），`submit_infeasibility_claim` 要交給 Reviewer（L198），`lessons` 需要過去的經驗（L199）。第一版要連同背後的功能一起完成，還是先提供介面？
-2. 執行類工具在總覽中是給 seed_probe、Verifier、Precheck 使用（L171）。第一版的主 agent 能不能直接使用？
-3. 怎樣算「足夠證據」？判定後能不能改變？
-4. 主 agent 修改過 harness 後，判定以哪一個 harness 為準？交給現有 solver 的起點是原本的 harness，還是主 agent 改到一半的版本？
-5. 時間與 token 比總量、每個 blocker 平均，還是每次成功的成本？總覽同時寫了「總預算不增加」（L206）與「不超過 1.1 倍」（L216）
-6. Gate 擋下的怎麼分 Park 與 Archive？Selector 不變時，由誰避免重複選中？
-7. Park 的喚醒條件是什麼？Reviewer 退回後要重試還是 Park？
-8. 第一版試驗要選幾個 blocker、怎麼挑、達到什麼結果算通過（SC-004）？實驗機上的 corpus 是否還在？
+1. 執行類工具在總覽中是給 seed_probe、Verifier、Precheck 使用（L171）。第一版的主 agent 能不能直接使用？
+2. 怎樣算「足夠證據」？判定後能不能改變？
+3. 主 agent 修改過 harness 後，判定以哪一個 harness 為準？交給現有 solver 的起點是原本的 harness，還是主 agent 改到一半的版本？
+4. 時間與 token 比總量、每個 blocker 平均，還是每次成功的成本？總覽同時寫了「總預算不增加」（L206）與「不超過 1.1 倍」（L216）
+5. Gate 擋下的怎麼分 Park 與 Archive？Selector 不變時，由誰避免重複選中？
+6. Park 的喚醒條件是什麼？Reviewer 退回後要重試還是 Park？
+7. 第一版試驗要選幾個 blocker、怎麼挑、達到什麼結果算通過（SC-004）？實驗機上的 corpus 是否還在？
 
 ### 留到規劃階段討論 [使用者]
 
