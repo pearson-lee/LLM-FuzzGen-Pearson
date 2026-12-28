@@ -2,7 +2,7 @@
 
 **Branch**: `claude/bold-mayer-p6blty` | **Date**: 2026-12-28 | **Spec**: [spec.md](./spec.md)
 
-**狀態**：草案。技術決定列在 [research.md](./research.md)，D1～D16 待使用者確認。
+**狀態**：技術決定 D1～D16 已由使用者確認（2026-12-28），理由見 [research.md](./research.md)。
 
 ## Summary
 
