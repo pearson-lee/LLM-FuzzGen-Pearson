@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-28
 
-**Status**: Draft，有 1 個待釐清問題
+**Status**: Draft，標記的問題已全部回答；其餘見「待釐清」
 
 **Input**: 兩個來源，衝突時以較新的使用者說明為準：
 
@@ -26,6 +26,7 @@
 
 - Q: 主 agent 判定輸入無關後，由誰繼續改 harness？ → A: 交給現有的 independent solver（判定輸入相關時，交給現有的 dependent solver）
 - Q: 第一版沒有 Reviewer 時，主 agent 翻轉的 harness 可以直接寫回嗎？ → A: 通過編譯、語意、執行健全性與 coverage 檢查就寫回，並保留 harness 與紀錄供之後審查
+- Q: 第一版試驗用什麼標準算通過？ → A: 先用一組選定的 blocker 試驗，新舊版各跑一次，逐案比較；三項標準保留為整體改版的驗收
 
 ## 範圍
 
@@ -243,7 +244,7 @@ fuzzing 流程、覆蓋率報告的更新方式、Selector、解 blocker 時暫�
 - **SC-001**: 25 個工具都有單獨執行的檢查結果，且全部通過
 - **SC-002**: 標為成功的案例中，沒有 coverage 佐證的為 0 個
 - **SC-003**: 每個執行過的 blocker，都能從紀錄看出每次修改停在哪一項檢查、為什麼，以及最後的判定
-- **SC-004**: 第一版試驗的通過標準為 [NEEDS CLARIFICATION: 第一版是試驗，要直接套用下方整體改版的三項標準，還是先用一組選定的 blocker 確認 agent 可行？]
+- **SC-004**: 選定的 blocker 全部以新舊版各執行一次，並逐案列出結果、耗時與 LLM 用量的差異 [使用者]。案例數量、挑選方式與通過門檻待定，見待釐清
 
 ### 整體改版 [原 L216]
 
@@ -270,7 +271,6 @@ fuzzing 流程、覆蓋率報告的更新方式、Selector、解 blocker 時暫�
 
 ### 影響需求，需要使用者決定
 
-上文標記的一題（SC-004），以及：
 
 1. `seed_probe` 工具要呼叫子 agent（L200），`submit_infeasibility_claim` 要交給 Reviewer（L198），`lessons` 需要過去的經驗（L199）。第一版要連同背後的功能一起完成，還是先提供介面？
 2. 執行類工具在總覽中是給 seed_probe、Verifier、Precheck 使用（L171）。第一版的主 agent 能不能直接使用？
@@ -279,6 +279,7 @@ fuzzing 流程、覆蓋率報告的更新方式、Selector、解 blocker 時暫�
 5. 時間與 token 比總量、每個 blocker 平均，還是每次成功的成本？總覽同時寫了「總預算不增加」（L206）與「不超過 1.1 倍」（L216）
 6. Gate 擋下的怎麼分 Park 與 Archive？Selector 不變時，由誰避免重複選中？
 7. Park 的喚醒條件是什麼？Reviewer 退回後要重試還是 Park？
+8. 第一版試驗要選幾個 blocker、怎麼挑、達到什麼結果算通過（SC-004）？實驗機上的 corpus 是否還在？
 
 ### 留到規劃階段討論 [使用者]
 

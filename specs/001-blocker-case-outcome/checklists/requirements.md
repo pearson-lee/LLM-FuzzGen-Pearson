@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [ ] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -31,6 +31,6 @@
 
 ## Notes
 
-- 未通過的項目都卡在 1 個待釐清問題：SC-004（第一版的通過標準）。
+- 原本標記的 3 個問題已全部回答。未通過的項目卡在 `spec.md`「待釐清」一節，例如 SC-004 的案例數量與通過門檻。
 - 讀者是研究者與開發者，因此保留 harness、coverage、corpus 與工具名稱等領域名詞。
 - 工具名稱來自總覽，用來指明範圍；實作方式留到規劃階段。
