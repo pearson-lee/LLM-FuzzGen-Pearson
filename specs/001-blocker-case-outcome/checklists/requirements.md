@@ -1,4 +1,4 @@
-# Specification Quality Checklist: 每個 blocker 都有可信的結局
+# Specification Quality Checklist: Blocker Solver 主 agent 與工具（第一版）
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
 **Created**: 2026-12-28
@@ -31,6 +31,6 @@
 
 ## Notes
 
-- 未通過的項目都卡在 3 個待釐清問題：FR-013（模型）、FR-018（範圍）、SC-004（判斷標準）。
-- 讀者是研究者與開發者，因此保留 harness、coverage、corpus 等領域名詞。
-- FR-013 提到模型名稱，是比較條件，不是實作選擇。
+- 未通過的項目都卡在 3 個待釐清問題：FR-009（交接點）、FR-020（沒有 Reviewer 時的寫回條件）、SC-004（第一版的通過標準）。
+- 讀者是研究者與開發者，因此保留 harness、coverage、corpus 與工具名稱等領域名詞。
+- 工具名稱來自總覽，用來指明範圍；實作方式留到規劃階段。

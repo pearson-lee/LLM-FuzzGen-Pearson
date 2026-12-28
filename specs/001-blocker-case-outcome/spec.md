@@ -1,4 +1,4 @@
-# Feature Specification: 每個 blocker 都有可信的結局
+# Feature Specification: Blocker Solver 主 agent 與工具（第一版）
 
 **Feature Branch**: `claude/bold-mayer-p6blty`
 
@@ -6,161 +6,300 @@
 
 **Status**: Draft，有 3 個待釐清問題
 
-**Input**: 使用者的《Blocker Solver 架構改版總覽》（[原文](../../docs/reference/blocker_solver_overview_20261130.md)）中的「改變主軸」與「Still in discussion」，並限定範圍為：「一個被選中的 blocker 走完新流程，一定得到有理由的結局，而且只有 coverage 能判定成功」
+**Input**: 兩個來源，衝突時以較新的使用者說明為準：
 
-名詞定義見下方 Key Entities。歷史數字由 `experiments/*/blocker_attempts.jsonl` 計算，只計 `blocker_pipeline_result`，共 354 筆。
+1. 《Blocker Solver 架構改版總覽》（[原文](../../docs/reference/blocker_solver_overview_20261130.md)）
+2. 使用者 2026-12-28 說明第一版範圍：「第一版主要是 agent 試驗及建立，應完成總覽所述工具，且包含主 agent 多輪回饋分析及改變 harness 並呼叫 tools；而主 agent 執行到一個階段時可以隨時發現足夠證據即可表達該為輸入相關或無關，之後到目前原程式之後的處理階段即可。目前需釐清的是該使用的 agent 調用、記憶等工具採用，也已將相關議題提出於總覽，且在之後規劃階段討論。」
+
+## 來源標記
+
+每條需求都標明來源，方便判斷可信程度：
+
+- **[原 L…]**：總覽已確定，數字是行號
+- **[使用者]**：使用者在總覽之後的說明
+- **[推]**：由上述內容合理推導，尚未逐條確認
+- Agent 的新建議不寫成需求，集中在「Agent 建議」一節
+
+## 範圍
+
+### 第一版包含 [使用者]
+
+- 總覽「工具一覽」（L153–200）的全部工具
+- 主 agent：分析 blocker、修改 harness、呼叫工具、依回饋多輪修正
+- 主 agent 隨時可以判定輸入相關或輸入無關，之後交給現有程式處理
+- 新舊版可以用指令切換（使用者 2026-12-26 的要求）
+
+### 屬於本次改版，但第一版說明沒有提到
+
+下列都在總覽內，**沒有被排除**。暫列為後續版本，是否如此待使用者確認。
+
+| 功能 | 總覽 | 與第一版的關係 |
+| --- | --- | --- |
+| Gate（規則＋1 次 LLM） | L66–73 | 第一版沿用現有流程進場 |
+| SeedPrecheck | L75–83 | 決定要不要先試輸入 |
+| 完整的 seed_probe 子 agent | L92–98 | 第一版的 `seed_probe` 工具需要它，見待釐清 |
+| Reviewer | L106–110 | 總覽標註「優先低」 |
+| Park／Archive、喚醒、經驗回饋 | L112–118 | `lessons` 工具需要有經驗來源 |
+| SymCC 改為有條件使用 | L214、L228 | 工具在第一版，使用時機未定 |
+
+### 本次改版不包含 [原 L28–33]
+
+fuzzing 流程、覆蓋率報告的更新方式、Selector、解 blocker 時暫停 fuzzing、build 方式與輸出目錄、寫回方式。
+
+### 與總覽的差異
+
+總覽 L31 要換掉「triage → classify → dependent／independent」兩條路。依使用者對第一版的說明，第一版保留分類之後的現有處理階段，由主 agent 取代分類判斷。兩條路的去留在後續版本處理。
 
 ## User Scenarios & Testing *(mandatory)*
 
-使用者有兩種：**研究者**執行實驗並解讀結果；**開發者**修改求解流程。
+使用者有兩種：**研究者**執行實驗並解讀結果；**開發者**建立與調整 agent。
+編號只供引用，不代表實作順序，順序在規劃階段決定。
 
-### User Story 1 - 每個 blocker 都有可信的結局 (Priority: P1)
+### User Story 1 - 主 agent 依回饋多輪修改 harness (Priority: P1，第一版)
 
-研究者對一個被選中的 blocker 執行新流程。結束時得到恰好一個結局：成功寫回、暫時擱置或確認不可解，並附上理由。成功一定有 coverage 佐證。
+主 agent 分析一個 blocker，自行查詢需要的資料，提出修改後的 harness，收到驗證結果後再修正，直到翻轉、沒有進展或達到上限。
 
-**Why this priority**: 其他改善都要靠可信的結局來衡量。現在失敗只留下一個字串，看不出停在哪裡。
+**Why this priority**: 這是第一版要試驗的核心。158 個歷史成功中有 157 個來自改 harness，而現行流程最多只能試 3 輪 × 4 次編譯，分析理由也沒有傳給求解階段（L11–15）。
 
-**Independent Test**: 用預先安排好的求解結果（成功、失敗、宣稱成功但沒翻轉、中途出錯）各執行一次，檢查結局、理由與留下的檔案。
+**Independent Test**: 對一個 blocker 安排第一次編譯失敗、第二次翻轉，確認第二次修改前收到第一次的失敗原因，且分析與修改由同一個 agent 完成。
 
 **Acceptance Scenarios**:
 
-1. **Given** 一個候選讓 blocked side 被執行，**When** 流程結束，**Then** 結局是成功寫回，並記錄 coverage 佐證
-2. **Given** 求解過程宣稱已經解開，但 coverage 顯示 blocked side 仍未執行，**When** 預算用完，**Then** 結局是暫時擱置，理由是預算用完
-3. **Given** 任何未成功的結局，**When** 流程結束，**Then** 專案中沒有留下未通過的候選
-4. **Given** 執行環境故障而非求解失敗，**When** 流程結束，**Then** 結局是暫時擱置並標明是環境問題，之後仍可重試，但次數有上限
+1. **Given** 第一次的 harness 無法編譯，**When** 主 agent 進行下一次修改，**Then** 它已收到整理過的編譯錯誤
+2. **Given** harness 可以執行但沒有翻轉，**When** 主 agent 進行下一次修改，**Then** 它知道停在哪一項檢查以及原因
+3. **Given** 主 agent 宣稱已經解開，但 coverage 沒有翻轉，**When** 判定結果，**Then** 不算成功
+4. **Given** 達到呼叫上限，**When** 主 agent 想再呼叫，**Then** 系統停止並記錄原因
 
 ---
 
-### User Story 2 - 新舊版能在相同條件下比較 (Priority: P2)
+### User Story 2 - 主 agent 隨時判定輸入相關或無關 (Priority: P1，第一版)
 
-研究者用同一個指令選擇舊版或新版，對同一批 blocker 各執行一次，得到格式一致、可以逐案對照的結果。
+主 agent 不必等到特定階段。只要證據足夠，就能判定這個 blocker 是輸入相關或輸入無關，並交給現有程式的後續處理階段。
 
-**Why this priority**: 沒有公平的比較，就無法說新版比較好，也無法寫進論文。
+**Why this priority**: 使用者指定的第一版行為。現在的分類在一開始就決定，拿不到求解過程中發現的證據。
 
-**Independent Test**: 對同一個 blocker 分別用兩個版本執行，確認起始狀態相同、結果欄位一致，且看得出來自哪個版本。
+**Independent Test**: 分別在第一次分析後與修改過 harness 之後提出判定，確認兩者都能交給後續處理。
 
 **Acceptance Scenarios**:
 
-1. **Given** 沒有指定版本，**When** 執行，**Then** 使用舊版，行為與現在相同
-2. **Given** 同一個 blocker 與相同的起始狀態，**When** 兩個版本各執行一次，**Then** 可以逐案對照結局、耗時與 LLM 用量
-3. **Given** 其中一個版本先執行並成功，**When** 還原後執行另一個版本，**Then** 後者不會沿用前者的成果
+1. **Given** 主 agent 還沒修改 harness 就已有足夠證據，**When** 提出判定，**Then** 流程進入現有程式的後續處理階段
+2. **Given** 主 agent 經過多次修改後才得到證據，**When** 提出判定，**Then** 同樣可以進入後續處理階段
+3. **Given** 主 agent 提出判定，**When** 交接，**Then** 判定附有證據與理由
+4. **Given** 主 agent 判定為輸入相關或無關，**When** 計算成功數，**Then** 判定本身不算成功
 
 ---
 
-### User Story 3 - 依照回饋多輪修正 (Priority: P3)
+### User Story 3 - 總覽所述的工具都能使用 (Priority: P1，第一版)
 
-求解過程根據前一次失敗停在哪一關、為什麼失敗來修正下一次嘗試，直到成功、沒有進展或預算用完。
+開發者可以單獨執行與檢查每個工具；主 agent 能依需要呼叫被允許使用的工具。
 
-**Why this priority**: 158 個歷史成功中有 157 個來自改 harness，這是最可能提高成功數的地方。但多輪是否更好**尚未證實**，要先用少數案例做小實驗回答。
+**Why this priority**: 主 agent 的分析、修改與判定都依賴工具，工具結果錯誤會直接誤導判斷。
 
-**Independent Test**: 安排第一次失敗、第二次成功的情況，確認第二次嘗試前收到第一次的失敗原因。
+**Independent Test**: 用一個已知答案的 blocker 逐一執行工具，核對結果，不需要啟動 agent。
 
 **Acceptance Scenarios**:
 
-1. **Given** 第一次的候選無法編譯，**When** 進行下一次嘗試，**Then** 求解過程已收到編譯錯誤
-2. **Given** 連續多次嘗試都停在同一關且原因相同，**When** 達到停滯條件，**Then** 停止嘗試，結局是暫時擱置，理由是停滯
+1. **Given** 一個已知結果的 blocker，**When** 單獨執行任一工具，**Then** 得到正確結果或明確的錯誤
+2. **Given** 主 agent 嘗試寫入允許範圍以外的位置，**When** 執行工具，**Then** 被拒絕
+3. **Given** 工具逾時或失敗，**When** 回覆主 agent，**Then** 內容能分辨是工具失敗，還是 blocker 沒有翻轉
 
 ---
 
-### User Story 4 - 不把預算花在不值得解的 blocker (Priority: P4)
+### User Story 4 - 新舊版可以切換與比較 (Priority: P2，第一版)
 
-求解前先判斷 blocker 值不值得解。確定不可解的直接結案，拿不準的一律放行。
+研究者用指令選擇舊版或新版，並比較兩者的結果、耗時與 LLM 用量。
 
-**Why this priority**: 失敗的嘗試占了 77% 的時間。排在後面是因為目前沒有 Independent 失敗的標註（`ground_truth/` 的 66 個案例全部來自 Dependent 失敗），還量不出誤擋率。
+**Why this priority**: 總覽要求每一步都能和現行版本比較（L220）。
 
-**Independent Test**: 對歷史上成功過的 blocker 執行判斷，確認沒有一個被擋下。
+**Independent Test**: 對同一個 blocker 分別以兩個版本執行，確認可以從紀錄分辨版本並逐項對照。
 
 **Acceptance Scenarios**:
 
-1. **Given** 判斷出錯、逾時或證據不足，**When** 決定是否求解，**Then** 放行
-2. **Given** 只有 LLM 認為不可解，**When** 結案，**Then** 結局是暫時擱置，不是確認不可解
+1. **Given** 選擇舊版，**When** 執行，**Then** 行為與現在相同
+2. **Given** 兩個版本都執行過，**When** 查看紀錄，**Then** 可以對照結果、耗時與 LLM 用量
 
 ### Edge Cases
 
-- 輪到這個 blocker 時已經翻轉：不求解，直接結案，不算一次嘗試
-- 輪到時分支行根本沒被執行：擱置，不算一次嘗試
-- 執行到一半被中斷：不能重複寫回，也不能沿用中斷前的產物
-- 同一個 blocker 反覆遇到環境故障：達到重試上限後算一次嘗試，本次執行不再選
-- 候選通過編譯，但執行就當掉：算未通過，並記錄停在哪一關
-- coverage 數值無法解析：視為環境問題，不能當成「沒翻轉」
+- 主 agent 修改過 harness 之後才判定：判定是針對原本的 harness，還是修改後的？現有分類是相對於目前的 fuzz target
+- 主 agent 前後提出不同的判定
+- 達到上限時仍沒有判定，也沒有翻轉
+- 輪到這個 blocker 時已經翻轉，或分支行根本沒有執行
+- 候選通過編譯，但執行就當掉
+- 執行到一半被中斷
 
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
-**結局（Story 1）**
+**主 agent**
 
-- **FR-001**: 每個被處理的 blocker MUST 恰好得到一個結局，並附理由
-- **FR-002**: 系統 MUST 只在 coverage 顯示 blocked side 被執行時判定成功
-- **FR-003**: 未成功的案件結束後，專案內容 MUST 與開始前相同，包含例外與中斷
-- **FR-004**: 每次嘗試 MUST 記錄停在哪一關與失敗原因
-- **FR-005**: 系統 MUST 分辨環境故障與求解失敗，並限制因環境故障重試的次數
-- **FR-006**: 每個案件 MUST 有預算上限，達到上限後不再開始新的嘗試
-- **FR-007**: 中斷後恢復時，MUST NOT 重複寫回成果
+- **FR-001**: 分析 blocker 與修改 harness MUST 由同一個 agent 負責，過程中得到的資訊不因交接而遺失 [原 L87、L89]
+- **FR-002**: 主 agent MUST 能收到每次驗證失敗的原因，並據此再次修改 [原 L87、L104]
+- **FR-003**: 主 agent 一開始 MUST 只收到精簡資料（8k tokens 以內），其他資料用工具自行查詢 [原 L90]
+- **FR-004**: 每個 blocker MUST 有呼叫次數上限，範圍為 24～40 次，確切數字在規劃階段決定 [原 L90]
+- **FR-005**: 主 agent 沒有進展時 MUST 停止。總覽註明「but how?」，判斷方式待定 [原 L90]
+- **FR-006**: 主 agent 只能提議；成功判定、寫回與預算 MUST 由程式控制 [原 L133、L202]
 
-**比較（Story 2）**
+**輸入相關／無關的判定**
 
-- **FR-008**: 使用者 MUST 能用指令選擇新版或舊版，預設為舊版
-- **FR-009**: 選擇舊版時，行為 MUST 與現在相同
-- **FR-010**: 每筆結果 MUST 標明版本、專案與使用的模型
-- **FR-011**: 系統 MUST 記錄每個案件的 LLM 用量與耗時
-- **FR-012**: 系統 MUST 能把案例還原到相同的起始狀態
-- **FR-013**: 新舊版比較 MUST 使用 [NEEDS CLARIFICATION: 哪個模型？歷史 9 次實驗用 gemini-2.5-pro，總覽寫維持 Flash 等級]
+- **FR-007**: 主 agent MUST 能在任何階段提出輸入相關或輸入無關的判定 [使用者]
+- **FR-008**: 判定 MUST 附上證據與理由，並一起交給後續階段 [推，由「足夠證據」與 L14 推導]
+- **FR-009**: 判定後 MUST 進入現有程式的後續處理階段 [使用者]，交接點為 [NEEDS CLARIFICATION: 判定輸入無關後，交給現有的 independent solver 重新產生 harness，還是由主 agent 繼續修改、只沿用之後的寫回與覆蓋率更新？]
+- **FR-010**: 判定本身 MUST NOT 算作成功 [推，由 L104 推導]
 
-**多輪修正（Story 3）**
+**工具**
 
-- **FR-014**: 下一次嘗試前，系統 MUST 提供前一次停在哪一關與失敗原因
-- **FR-015**: 系統 MUST 在沒有進展時提前停止
+- **FR-011**: 第一版 MUST 提供總覽「工具一覽」的全部能力 [使用者]，清單見下表
+- **FR-012**: 每個工具 MUST 能不透過 agent 單獨執行與檢查 [推]
+- **FR-013**: 只讀、執行、寫入三類工具的權限 MUST 分開，每個角色只能使用需要的工具 [原 L140–147、L157、L171、L182]
+- **FR-014**: 寫入候選 harness 時 MUST 只能寫到允許的位置 [原 L186]
+- **FR-015**: 會改變 build 目錄的操作 MUST 一次只執行一個 [原 L32、L143]
+- **FR-016**: LLM 寫的程式 MUST 在隔離環境執行，不能直接在主機上執行 [原 L176]
 
-**值不值得解（Story 4）**
+| 類別 | 工具 | 總覽 |
+| --- | --- | --- |
+| 只讀（9） | `search_function`、`read_source`、`xref`、`line_coverage`、`branch_status`、`def_use`、`callpath`、`symbol_evidence`、`harness_examples` | L157–169 |
+| 執行（6） | `run_inputs`、`exec_python`、`baseline_seeds`、`gdb_eval`、`focused_fuzz`、`symcc_explore` | L171–180 |
+| 寫入（4） | `write_harness`、`build_candidate`、`check_candidate`、`evaluate_candidate` | L182–189 |
+| 內部（6） | `case_notes`、`budget_status`、`submit_candidate`、`submit_infeasibility_claim`、`lessons`、`seed_probe` | L191–200 |
 
-- **FR-016**: 判斷失敗或證據不足時，系統 MUST 放行
-- **FR-017**: 只有 LLM 單獨判斷不可解時，系統 MUST NOT 把 blocker 列為確認不可解
+**驗證與寫回**
 
-**範圍**
+- **FR-017**: 驗證 MUST 依序檢查編譯、語意、執行健全性，最後以 coverage 確認翻轉 [原 L102]
+- **FR-018**: 是否翻轉 MUST 只由 coverage 判定 [原 L104]
+- **FR-019**: 寫回 MUST NOT 開放給任何 agent，只由流程最後一步執行 [原 L202]
+- **FR-020**: harness 的寫回條件 MUST 包含通過 FR-017 的全部檢查 [原 L57、L102]，另外 [NEEDS CLARIFICATION: 總覽要求 harness 寫回前經過 Reviewer（L57、L59）。第一版若沒有 Reviewer，翻轉的 harness 可以直接寫回，還是先保留、等審查後才寫回？]
+- **FR-021**: 沒有寫回的候選，結束後 MUST NOT 留在專案中 [推，由 L202 推導]
 
-- **FR-018**: 第一版 MUST 交付 [NEEDS CLARIFICATION: 做到哪一個 Story？只有 1、2，還是包含 3，或 1～4 全部]
+**紀錄與比較**
 
-### 不做
+- **FR-022**: 每個 blocker 結束時 MUST 記錄結果與原因 [原 L24]
+- **FR-023**: 系統 MUST 記錄 LLM 用量與各步驟耗時 [原 L208、L222]
+- **FR-024**: 使用者 MUST 能用指令切換新版與舊版 [使用者]
+- **FR-025**: 選擇舊版時，行為 MUST 與現在相同 [推]
 
-- 只改輸入的搜尋（seed_probe）與相關的事前判斷
-- 獨立審查（Reviewer）
-- 擱置後的喚醒與經驗回饋
-- 工具改成獨立服務（MCP）
-- fuzzing 流程、blocker 的選擇方式、覆蓋率報告的更新方式
+### 後續功能的需求
+
+屬於本次改版，實作版本待確認。先保留總覽的內容，避免遺失。
+
+**Gate**
+
+- **LR-001**: 先用規則，再用 1 次 LLM 判斷 blocker 類型、該走哪條路、可能由什麼值控制 [原 L68]
+- **LR-002**: 拿不準時一律放行 [原 L73]
+- **LR-003**: 判斷理由 MUST 傳給後面的階段 [原 L72]
+
+**SeedPrecheck 與 seed_probe**
+
+- **LR-004**: SeedPrecheck 不使用 LLM，決定 skip、micro_probe 或 probe [原 L75–81]
+- **LR-005**: micro_probe 為 1 輪、最多 16 個輸入，有進展就升級；probe 最多 5 輪、每輪最多 64 個 [原 L80–81]
+- **LR-006**: 翻轉就送驗證，沒翻轉就把結果交給主 agent [原 L82]
+- **LR-007**: 主 agent 在分析中或改完 harness 後也能呼叫 seed_probe [原 L97]
+- **LR-008**: 輸入依「走到 blocker 前哪一步」排序，挑最接近的繼續改；做法未定，但一定要設計 [原 L94–95]
+
+**Reviewer**
+
+- **LR-009**: 在看不到主 agent 對話的情況下，審查 harness 是否作弊，以及不可解主張是否可信 [原 L108]
+- **LR-010**: Reviewer 只能讀取，不能修改 [原 L145]
+
+**結局**
+
+- **LR-011**: 每個 blocker 最後 MUST 是 Promote、Park 或 Archive 其中之一 [原 L62、L118]
+- **LR-012**: 預算用完或卡住時進 Park；Gate 擋下的進 Park 或 Archive [原 L62]
+- **LR-013**: Park 在條件改變後可喚醒，最多 2 次 [原 L115]
+- **LR-014**: Park 的原因 MUST 寫成經驗，回饋給下一次的主 agent [原 L116]。L24 將「結合原因重做」標為 future work，時程待確認
+
+以下四種機制不同，不能混用：
+
+| 機制 | 意思 | 來源 |
+| --- | --- | --- |
+| 多輪修正 | 同一次求解中，看回饋再修改 | [原 L87] |
+| 喚醒 | Park 之後條件改變，重新進場 | [原 L115] |
+| 經驗回饋 | 把上次的原因交給下一次的主 agent | [原 L116] |
+| 環境故障重試 | 不是求解失敗，重新執行 | 總覽沒有提到，見 Agent 建議 |
 
 ### Key Entities
 
 - **Blocker**：分支行有被執行，但其中一側從未執行的位置。未執行的那側稱為 blocked side
-- **翻轉**：coverage 顯示 blocked side 已被執行，是成功的唯一依據
-- **候選**：一次提交驗證的 harness 或輸入
-- **案件**：一個 blocker 從被選中到結案的完整紀錄，包含每次嘗試、預算使用與結局
-- **嘗試**：一次提交的候選，以及它停在哪一關、為什麼
-- **結局**：成功寫回、暫時擱置或確認不可解，附理由
-- **固定案例**：可以還原到相同起點的 blocker，用來比較兩個版本
+- **翻轉**：coverage 顯示 blocked side 已被執行
+- **輸入相關（Input Dependent）**：在目前的 fuzz target 下，輸入內容可以控制該分支條件。沿用現有分類的定義
+- **輸入無關（Input Independent）**：在目前的 fuzz target 下，只改輸入無法滿足條件，例如需要修改 harness，或只有在系統資源、環境失敗時才會發生。**不等於不可解**
+- **候選**：一次提交驗證的 harness
+- **判定**：主 agent 對輸入相關或無關的結論，附證據與理由
+- **工具**：主 agent 或其他角色可以呼叫的單一能力
 
 ## Success Criteria *(mandatory)*
 
-### Measurable Outcomes
+### 第一版
 
-- **SC-001**: 100% 的案件有恰好一個結局與理由
-- **SC-002**: 標為成功的案件中，沒有 coverage 佐證的為 0 個
-- **SC-003**: 未成功的案件結束後，遺留的候選檔案為 0 個
-- **SC-004**: 新版 MUST 達到 [NEEDS CLARIFICATION: 用什麼標準判斷新版比較好？總覽寫「成功數不低於 158/353、token 不超過 1.1 倍」，但每次執行選到的 blocker 不同，不能直接比較]
-- **SC-005**: 研究者只看紀錄，就能說出任一失敗案件試了幾次、最遠走到哪一關、為什麼停止
-- **SC-006**: （納入 Story 4 時）158 個歷史成功案例中，被擋下的為 0 個
+- **SC-001**: 25 個工具都有單獨執行的檢查結果，且全部通過
+- **SC-002**: 標為成功的案例中，沒有 coverage 佐證的為 0 個
+- **SC-003**: 每個執行過的 blocker，都能從紀錄看出每次修改停在哪一項檢查、為什麼，以及最後的判定
+- **SC-004**: 第一版試驗的通過標準為 [NEEDS CLARIFICATION: 第一版是試驗，要直接套用下方整體改版的三項標準，還是先用一組選定的 blocker 確認 agent 可行？]
+
+### 整體改版 [原 L216]
+
+- **SC-005**: token 不超過現行的 1.1 倍
+- **SC-006**: 時間不增加
+- **SC-007**: 成功數不低於現行的 158/353
+
+### 歷史基準的口徑
+
+由 `experiments/*/blocker_attempts.jsonl` 計算，只計 `blocker_pipeline_result`。
+
+| 項目 | 數值 |
+| --- | --- |
+| 範圍 | 2026-07-07 至 08-06 開始的 8 次實驗，353 筆，全部使用 `gemini-2.5-pro` |
+| 成功 | 158 筆 |
+| 環境或 LLM 錯誤 | 5 筆，扣除後為 348 筆 |
+| Dependent | 74 筆，成功 6 筆，與總覽 L12 一致 |
+| 求解時間 | 共 129.2 小時，平均 22.0 分，中位數 15.2 分；不含 fuzzing 與報告更新 |
+| token | 沒有紀錄，1.1 倍的基準要先量測（FR-023） |
+
+2026-09-12 另有單獨執行的 1 筆失敗，計入則為 354 筆。**本文件一律使用 353 筆。**
+
+## 待釐清
+
+### 影響需求，需要使用者決定
+
+上文標記的三題（FR-009、FR-020、SC-004），以及：
+
+1. `seed_probe` 工具要呼叫子 agent（L200），`submit_infeasibility_claim` 要交給 Reviewer（L198），`lessons` 需要過去的經驗（L199）。第一版要連同背後的功能一起完成，還是先提供介面？
+2. 執行類工具在總覽中是給 seed_probe、Verifier、Precheck 使用（L171）。第一版的主 agent 能不能直接使用？
+3. 怎樣算「足夠證據」？判定後能不能改變？
+4. 主 agent 修改過 harness 後，判定以哪一個 harness 為準？
+5. 時間與 token 比總量、每個 blocker 平均，還是每次成功的成本？總覽同時寫了「總預算不增加」（L206）與「不超過 1.1 倍」（L216）
+6. Gate 擋下的怎麼分 Park 與 Archive？Selector 不變時，由誰避免重複選中？
+7. Park 的喚醒條件是什麼？Reviewer 退回後要重試還是 Park？
+
+### 留到規劃階段討論 [使用者]
+
+依使用者說明，agent 調用、記憶等工具的採用在規劃階段決定，不寫成需求。
+
+| 議題 | 總覽 |
+| --- | --- |
+| agent 的建立與調用方式、LangChain／LangGraph v1 的寫法 | L122–127、L241–243 |
+| 記憶種類與要記住的重點：對話歷史、checkpoint、thread | L241–249 |
+| 工具用 local tools 還是 MCP | L135–147 |
+| 模型等級。總覽寫維持 Flash，歷史實驗用的是 Pro | L149–151 |
+| 觀察與除錯工具，例如 LangSmith | L251 |
+| 用 prompt 或 skill 規範 agent 的流程 | L252–254 |
+| 主 agent 與子 agent 的命名、交互、何時改送 seed_probe | L234–240 |
+| 停滯的判斷方式與呼叫上限的確切數字 | L90 |
+| seed_probe 的排序方式、是否改為 encoder／decoder | L95、L232 |
+| SymCC 何時介入 | L233 |
+| Park 如何回饋主 agent、分層 queue | L255–257 |
+
+## Agent 建議
+
+以下不在總覽或使用者說明中，**未經確認，不是需求**：
+
+- 沒有指定版本時，預設使用舊版
+- 新舊版比較時使用相同的模型設定，並從相同的起始狀態開始
+- 區分環境故障與求解失敗，並限制因環境故障重試的次數
+- coverage 結果無法解析時視為錯誤，不當成沒有翻轉
 
 ## Assumptions
 
-以下是暫用的預設值，不是使用者已確認的決定，會在 clarify 時逐一確認。
-
-- 每個案件的上限是 45 分鐘、24 次 LLM 呼叫、12 次編譯，先到先停
-- 停滯是指連續 3 次停在同一關且失敗原因相同（推測值，待小實驗驗證）
-- 環境故障最多重試 2 次
-- 沒有獨立審查之前，翻轉就寫回；主張不可解的一律暫時擱置
-- 一次處理一個 blocker，沿用現有的選擇與寫回方式
-
-**相依**
-
-- 固定案例需要實驗機上的 corpus，是否還在尚未確認。若已遺失，Story 2 要先重新產生
-- Story 3 要等小實驗的結論
+- 一次處理一個 blocker [原 L32]
+- 第一版之前與之後的流程沿用現有程式，除非待釐清事項另有決定
+- 真實執行需要 OSS-Fuzz build 環境、模型存取權限與既有 corpus，目前的雲端環境沒有後兩者
