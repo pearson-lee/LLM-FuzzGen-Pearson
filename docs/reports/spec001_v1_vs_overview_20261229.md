@@ -8,7 +8,7 @@
 
 - **範圍收斂**：總覽是完整的七階段架構；第一版只驗證一個假設：「**單一主 agent 能否靠多輪回饋改 harness 來解開 blocker**」。
 - **角色改變**：分類不再是流程入口，改由主 agent 在求解途中依**執行證據**判定輸入相關／無關。
-- **保留舊版**：現有的 dependent／independent solver 不移除，作為判定後的接手者，也是實驗對照組。
+- **保留舊版**：現有的 dependent／independent solver 不移除，作為判定後的接手者，也是實驗對照組（以 `fix/solver-pipeline` 分支為準）。
 - **技術從簡**：採用 LangChain／LangGraph v1 的 agent，但暫不採用 MCP、流程圖編排、長期記憶與自動摘要。
 
 ## 2. 為什麼導入 Spec Kit
@@ -113,24 +113,28 @@
 - **harness 作弊**：沒有 Reviewer，現有規則抓不到直接設定內部狀態的作法，須人工檢視。
 - **效果歸因**：新版可能靠現有 solver 達標，須以 `solved_by` 分開統計。
 
-**近期 solver 實測帶來的影響**（`fix/solver-pipeline` 分支，尚未納入第一版規格）
+**對照組已決定：以 `fix/solver-pipeline` 為舊版**（12/29）
+
+- **理由**：該分支已包含 solver 修正與紀錄功能，較能代表現行能力，避免新版只贏過較舊的實作。
+- **影響**：第一版須改以該分支為開發基礎；規格目前依 `main` 撰寫，紀錄格式與測試基準要同步修訂。
+
+**該分支的實測結果帶來的影響**（尚未納入第一版規格）
 
 - **模型**：[11 月紀錄][plan1109]顯示 `gemini-2.5-*` 已下架，但目前預設仍是 `gemini-2.5-flash`，須先更換。
 - **SymCC**：[目前沒有任何由 SymCC 翻轉的成功案例][dep1124]，是否值得列入第一版工具可再評估。
 - **單純增加輪數效益有限**：可讀的輸入無關失敗案例（68 個）中，91% 是「走到分支但條件不滿足」（[同一份紀錄][plan1109]）。因此重點應是回饋**條件變數的實際值**，這也支持開放 `gdb_eval`（本報告的推論）。
-- **紀錄功能重疊**：該分支已實作 `solved_by` 與階段耗時，但分類方式不同，動工前要先統一。
+- **紀錄功能重疊**：該分支已實作 `solved_by` 與階段耗時，第一版應沿用並擴充；兩邊的 `solved_by` 分類方式不同，須先統一。token 用量仍需新增。
 
 **想請教授討論**
 
 1. 第一版延後 Gate 與 Reviewer 是否合適？
 2. 24 個案例各跑一次，作為可行性驗證是否足夠？
-3. 對照組的「舊版」應以 `main` 還是 `fix/solver-pipeline` 為準？
-4. SymCC 要保留在第一版，還是等有成功證據後再加入？
+3. SymCC 要保留在第一版，還是等有成功證據後再加入？
 
 ## 附註：歷史基準
 
 - 158/353 來自 7～8 月的 8 次實驗，全部使用 `gemini-2.5-pro`；158 個成功中有 157 個來自修改 harness。
-- 第一版改用 Flash 等級模型，所以**不能直接與 158/353 比較**，24 個案例的舊版會重新執行。
+- 第一版改用 Flash 等級模型，對照組也已更新，所以**不能直接與 158/353 比較**，24 個案例的舊版會重新執行。
 
 [ov]: https://github.com/pearson-lee/LLM-FuzzGen-Pearson/blob/ab58613c38fc42cfc7c55fb98adaadc490f4a53b/docs/reference/blocker_solver_overview_20261130.md
 [spec]: https://github.com/pearson-lee/LLM-FuzzGen-Pearson/tree/ab58613c38fc42cfc7c55fb98adaadc490f4a53b/specs/001-blocker-case-outcome
