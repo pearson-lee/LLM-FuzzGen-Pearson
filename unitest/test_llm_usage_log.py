@@ -116,3 +116,29 @@ def test_an_unwritable_log_never_breaks_the_reply(tmp_path):
     with usage_log.recording(blocked / "usage.jsonl") as usage:
         assert llm_client.check_response(reply, "m") is reply
     assert usage.totals()["llm_calls"] is None
+
+
+def test_calls_made_inside_the_real_graph_are_logged(tmp_path, monkeypatch):
+    """LangGraph may run its nodes in other threads; the destination has to follow."""
+    from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+
+    class FakeModel(GenericFakeChatModel):
+        model: str = "fake-model"
+
+        def bind_tools(self, tools, **kwargs):
+            return self
+
+    monkeypatch.setattr(llm_client.LLMClient, "_instances", {})
+    replies = iter([message((11, 3), "first"), message((13, 4), "```\nseed\n```")])
+    monkeypatch.setattr(llm_client, "ChatOllama", lambda **kwargs: FakeModel(messages=replies))
+    client = llm_client.LLMClient(backend="ollama", model_name="fake-model", temperature=0)
+    with usage_log.recording(tmp_path / "usage.jsonl") as usage:
+        assert client.generate("hello", thread_id=1) == "first"
+        assert client.generate_seeds("hello") == ["seed"]
+    assert usage.totals() == {
+        "llm_calls": 2,
+        "input_tokens": 24,
+        "output_tokens": 7,
+        "max_call_input_tokens": 13,
+    }
+    assert usage.models() == ["fake-model"]
