@@ -46,6 +46,8 @@
 **S1 結果**（2026-12-30，實驗機，Python 3.11，`vertexai` 後端，執行兩次）：**未完成**。兩次都在第一項 `reachable` 收到 `403 PERMISSION_DENIED`，原因是設定檔中的 GCP 專案沒有啟用計費；其餘三項（`legacy_text`、`legacy_tool`、`new_agent`）略過。
 
 - 可以確定：新套件能取得憑證並把請求送到 Google。
+- 第三次改用 `llm-fuzzgen` 專案：執行 580 秒後因時限中止，輸出留在緩衝區而遺失，**不知道停在哪一項**。之後不經 LangChain 直接呼叫 API，8 次都是 `429 RESOURCE_EXHAUSTED`（見 D3）；舊版 client 會自動重試，推測是跑很久的原因。
+- 重跑時要用 `python -u`，每項結果才會立即顯示。
 - 不能確定：新套件的文字回應、工具呼叫與 token 紀錄是否正常。這次失敗和套件版本無關，**不構成改用兩個環境的理由**。
 
 **未驗證**：新套件下的真實 Vertex AI 呼叫，由 S1 確認。`gemini` 後端仍會送出 `HARM_CATEGORY_UNSPECIFIED`，API 是否接受也沒有驗證；預設的 `vertexai` 後端沒有這個設定。
@@ -90,7 +92,8 @@ seed_probe 包成一個工具：主 agent 給目標與線索，它回傳摘要�
 
 **候選型號 `gemini-helium`**（使用者 2026-12-30 指定，**已嘗試呼叫，尚未得到模型回應**）
 
-- S1 結果（2026-12-30，`VERTEXAI_LOCATION=global`，兩次）：因專案未啟用計費而被拒絕（403），沒有 token 用量。**可行性仍未知**：帳號有沒有使用資格、`global` 區域能不能用，都還沒測到。啟用計費或改用其他專案後要重跑 S1。
+- S1 結果（2026-12-30，`VERTEXAI_LOCATION=global`，兩次）：因專案未啟用計費而被拒絕（403），沒有 token 用量。**可行性仍未知**：啟用計費或改用其他專案後要重跑 S1。
+- 改用 `llm-fuzzgen` 專案後（同日，`global`）：沒有再出現計費錯誤；`countTokens` 回 200，表示這個專案在 `global` 找得到這個型號。但 `generateContent` 直接呼叫 8 次（數分鐘內）都是 429，**目前無法使用**。是暫時流量限制，還是專案沒有這個型號的額度，**未驗證**（Cloud Quotas API 未啟用，查不到額度）。
 - 2026-12-18 正式推出，型號 ID 是 `gemini-helium`，名稱沒有版本數字（[Google：What's new in Gemini Helium](https://aistudio.google.com/docs/whats-new-gemini-helium)）。以下由搜尋結果得知，沒有讀到原頁全文。
 - Vertex AI：Google 的說明是提供給「通過驗證的企業客戶、特定區域」（[release notes](https://docs.cloud.google.com/gemini-enterprise-agent-platform/release-notes)）；第三方資料指出只有 `global` 與 `us`。目前設定的 `us-central1` 可能不能用，要改設 `VERTEXAI_LOCATION=global`。
 - Gemini 4 系列會忽略 `temperature`，目前各階段的溫度設定會失效；新舊版都受影響，比較仍然公平。
