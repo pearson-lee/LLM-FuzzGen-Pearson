@@ -16,7 +16,8 @@ def test_no_command_hard_codes_its_own_default_model():
     offenders = [
         path
         for path in tracked
-        if not path.startswith("unitest/")
+        # TODO_MD holds the scripts of past experiments; they stay as they were run.
+        if not path.startswith(("unitest/", "TODO_MD/"))
         and (REPO_ROOT / path).is_file()
         and re.search(r"""default\s*=\s*["']gemini-""", (REPO_ROOT / path).read_text(encoding="utf-8"))
     ]
