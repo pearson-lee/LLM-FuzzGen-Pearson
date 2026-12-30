@@ -43,6 +43,11 @@
 
 **T006 結果**（2026-12-30，Python 3.13）：253 通過、1 失敗、3 略過。原有測試與升級前相同（218／1／3），其餘 35 項是新增的。相依套件沒有衝突，Python 3.11 也能安裝同一組版本（只解析，沒有執行測試）。`setup.sh` 接著安裝的 Fuzz Introspector 釘住的版本，也符合新套件的需求。
 
+**S1 結果**（2026-12-30，實驗機，Python 3.11，`vertexai` 後端，執行兩次）：**未完成**。兩次都在第一項 `reachable` 收到 `403 PERMISSION_DENIED`，原因是設定檔中的 GCP 專案沒有啟用計費；其餘三項（`legacy_text`、`legacy_tool`、`new_agent`）略過。
+
+- 可以確定：新套件能取得憑證並把請求送到 Google。
+- 不能確定：新套件的文字回應、工具呼叫與 token 紀錄是否正常。這次失敗和套件版本無關，**不構成改用兩個環境的理由**。
+
 **未驗證**：新套件下的真實 Vertex AI 呼叫，由 S1 確認。`gemini` 後端仍會送出 `HARM_CATEGORY_UNSPECIFIED`，API 是否接受也沒有驗證；預設的 `vertexai` 後端沒有這個設定。
 
 **替代方案**
@@ -83,8 +88,9 @@ seed_probe 包成一個工具：主 agent 給目標與線索，它回傳摘要�
   [Model versions and lifecycle](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions)
 - 換型號時，`thinking_budget` 等參數可能也要調整。
 
-**候選型號 `gemini-helium`**（使用者 2026-12-30 指定，**尚未實際呼叫**）
+**候選型號 `gemini-helium`**（使用者 2026-12-30 指定，**已嘗試呼叫，尚未得到模型回應**）
 
+- S1 結果（2026-12-30，`VERTEXAI_LOCATION=global`，兩次）：因專案未啟用計費而被拒絕（403），沒有 token 用量。**可行性仍未知**：帳號有沒有使用資格、`global` 區域能不能用，都還沒測到。啟用計費或改用其他專案後要重跑 S1。
 - 2026-12-18 正式推出，型號 ID 是 `gemini-helium`，名稱沒有版本數字（[Google：What's new in Gemini Helium](https://aistudio.google.com/docs/whats-new-gemini-helium)）。以下由搜尋結果得知，沒有讀到原頁全文。
 - Vertex AI：Google 的說明是提供給「通過驗證的企業客戶、特定區域」（[release notes](https://docs.cloud.google.com/gemini-enterprise-agent-platform/release-notes)）；第三方資料指出只有 `global` 與 `us`。目前設定的 `us-central1` 可能不能用，要改設 `VERTEXAI_LOCATION=global`。
 - Gemini 4 系列會忽略 `temperature`，目前各階段的溫度設定會失效；新舊版都受影響，比較仍然公平。
