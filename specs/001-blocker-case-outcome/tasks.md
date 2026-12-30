@@ -28,7 +28,7 @@
 - [x] T005 修正 v1 相容問題：`prompts/prompt_generator.py` 與 `llm_interface/llm_client.py` 的 import，以及 `llm_interface/llm_client.py` 中不再存在的安全分類、工具錯誤的處理、回應格式；不改其他行為（D1 列出五處）
 - [x] T006 執行完整 `unitest/`，與升級前的基準比較（218 通過、1 失敗、3 略過，另加 T001～T003），把結果記在 `specs/001-blocker-case-outcome/research.md` 的 D1
 - [x] T007 [P] 撰寫 `scripts/spikes/s1_llm_smoke.py`：列出要呼叫的次數，沒有加 `--confirm` 就不執行；檢查舊版 `LLMClient` 與新的 `create_agent` 都能呼叫、工具呼叫正常、有 token 數
-- [ ] T008 〔需同意〕S1：執行 `scripts/spikes/s1_llm_smoke.py`，確認可用的 Flash 型號，把結果寫入 `specs/001-blocker-case-outcome/research.md` 的 D1、D3；失敗就停下來，與使用者討論改用兩個環境
+- [x] T008 〔需同意〕S1：執行 `scripts/spikes/s1_llm_smoke.py`，確認可用的 Flash 型號，把結果寫入 `specs/001-blocker-case-outcome/research.md` 的 D1、D3；失敗就停下來，與使用者討論改用兩個環境
 
 **Checkpoint**: 舊版測試結果不變。T008 可以晚點做，但必須在任何真實執行之前完成
 
