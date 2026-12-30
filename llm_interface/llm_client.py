@@ -9,7 +9,7 @@ import re
 import time
 import threading
 from typing import Literal, TypedDict, List
-from langchain.schema import HumanMessage, BaseMessage
+from langchain_core.messages import HumanMessage, BaseMessage
 from .tools import tools
 from typing import Annotated
 from langgraph.prebuilt import ToolNode
@@ -35,10 +35,29 @@ class State(TypedDict):
     parsed: str
 
 
+def response_text(content: str | list | None) -> str:
+    """Return only the answer text of a message.
+
+    LangChain 1.x returns a list of blocks when a Gemini response carries a
+    thought signature, so the text has to be taken out of its wrapper.
+    """
+    if not content:
+        return ""
+    if isinstance(content, str):
+        return content
+    parts = []
+    for block in content:
+        if isinstance(block, str):
+            parts.append(block)
+        elif isinstance(block, dict) and block.get("type") == "text":
+            parts.append(block.get("text") or "")
+    return " ".join(parts)
+
+
 # Ensure the response from the LLM is not empty and not just tool calls.
 def ensure_response_not_empty(message: BaseMessage) -> BaseMessage:
     """Checks if the AIMessage from the LLM is empty (no content and no tool calls)."""
-    has_content = bool(message.content)
+    has_content = bool(response_text(message.content))
     has_tool_calls = bool(getattr(message, "tool_calls", []))
     if has_content or has_tool_calls:
         return message
@@ -121,7 +140,7 @@ class LLMClient:
                     # location="us-central1",
                     # location="europe-west1",
                 )
-                # langchain-google-vertexai 2.0.25 accepts timeout as a per-request
+                # langchain-google-vertexai accepts timeout as a per-request
                 # runtime kwarg, not as a ChatVertexAI constructor field.
                 runtime_bind_kwargs = {"timeout": 90.0}
             elif backend == "gemini":
@@ -133,15 +152,9 @@ class LLMClient:
                     safety_settings={
                         langchain_genai.HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT: langchain_genai.HarmBlockThreshold.OFF,
                         langchain_genai.HarmCategory.HARM_CATEGORY_UNSPECIFIED: langchain_genai.HarmBlockThreshold.OFF,
-                        langchain_genai.HarmCategory.HARM_CATEGORY_TOXICITY: langchain_genai.HarmBlockThreshold.OFF,
                         langchain_genai.HarmCategory.HARM_CATEGORY_HATE_SPEECH: langchain_genai.HarmBlockThreshold.OFF,
-                        langchain_genai.HarmCategory.HARM_CATEGORY_VIOLENCE: langchain_genai.HarmBlockThreshold.OFF,
                         langchain_genai.HarmCategory.HARM_CATEGORY_CIVIC_INTEGRITY: langchain_genai.HarmBlockThreshold.OFF,
-                        langchain_genai.HarmCategory.HARM_CATEGORY_DANGEROUS: langchain_genai.HarmBlockThreshold.OFF,
                         langchain_genai.HarmCategory.HARM_CATEGORY_HARASSMENT: langchain_genai.HarmBlockThreshold.OFF,
-                        langchain_genai.HarmCategory.HARM_CATEGORY_DEROGATORY: langchain_genai.HarmBlockThreshold.OFF,
-                        langchain_genai.HarmCategory.HARM_CATEGORY_MEDICAL: langchain_genai.HarmBlockThreshold.OFF,
-                        langchain_genai.HarmCategory.HARM_CATEGORY_SEXUAL: langchain_genai.HarmBlockThreshold.OFF,
                         langchain_genai.HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT: langchain_genai.HarmBlockThreshold.OFF,
                     },
                 )
@@ -203,12 +216,9 @@ class LLMClient:
         return {"messages": [res]}
 
     def _parse_node(self, state: State) -> dict:
-        content = state["messages"][-1].content
+        content = response_text(state["messages"][-1].content)
         if not content:
             return {"parsed": ""}
-
-        if isinstance(content, list):
-            content = " ".join(str(item) for item in content)
 
         match = re.search(r"<fuzz_target>(.*?)</fuzz_target>", content, re.DOTALL)
         if match:
@@ -229,7 +239,8 @@ class LLMClient:
         """Builds and compiles the LangGraph workflow."""
         workflow = StateGraph(State)
         workflow.add_node("generate", self._generate_node)
-        workflow.add_node("tools", ToolNode(tools))
+        # LangGraph 1.x re-raises tool failures by default; report them to the model instead.
+        workflow.add_node("tools", ToolNode(tools, handle_tool_errors=True))
         workflow.add_node("parse", self._parse_node)
 
         workflow.set_entry_point("generate")
@@ -267,7 +278,7 @@ class LLMClient:
         logger.info(f"Generating seeds for prompt: {prompt[:300]}...")
         try:
             response = self._llm_without_tools.invoke([HumanMessage(content=prompt)])
-            if response_content := getattr(response, "content", "").strip():
+            if response_content := response_text(getattr(response, "content", "")).strip():
                 if seeds_block_match := re.search(r"<seeds>(.*?)</seeds>", response_content, re.DOTALL):
                     response_content = seeds_block_match.group(1).strip()
 
@@ -289,8 +300,8 @@ class LLMClient:
 
         try:
             response = self._llm_without_tools.invoke([HumanMessage(content=prompt)])
-            if response and response.content:
-                if match := re.search(r"```(?:text)?\n(.*?)\n```", response.content, re.DOTALL):
+            if response and (response_content := response_text(response.content)):
+                if match := re.search(r"```(?:text)?\n(.*?)\n```", response_content, re.DOTALL):
                     dict_content = match.group(1).strip()
                     logger.info("Successfully extracted dictionary content.")
                     return dict_content

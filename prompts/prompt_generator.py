@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from langchain.prompts import PromptTemplate
+from langchain_core.prompts import PromptTemplate
 
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 

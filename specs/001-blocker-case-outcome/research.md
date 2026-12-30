@@ -26,19 +26,24 @@
 
 ## D1 套件版本
 
-**決定**：升到 LangChain 1.x、LangGraph 1.x。舊版需要的相容修正只限三處，不改流程。
+**決定**：升到 LangChain 1.x、LangGraph 1.x。舊版只做相容修正，不改流程。
 
 **理由**
 
 - 總覽要求使用 v1（L122、L242）。`create_agent` 與它的 middleware 只在 v1 提供。
 - 已驗證：以 langchain 1.7.1、langgraph 1.3.6 執行 `unitest/`，結果與現行版本相同，都是 218 通過、1 失敗、3 略過。失敗的都是 `test_oss_fuzz_build_defaults_supply_target_name_and_fuzzer_headers`，原因是環境缺少標頭檔。
-- 已驗證需要修改的三處：
+- 已完成的相容修正，共五處（T005，2026-12-30）。前三處在規劃時已知，**後兩處是實作時才發現，原有的測試抓不到**：
   1. `prompts/prompt_generator.py` 的 `langchain.prompts` 改為 `langchain_core.prompts`
   2. `llm_interface/llm_client.py` 的 `langchain.schema` 改為 `langchain_core.messages`
-  3. 舊版的 `gemini` 後端無法建立，因為新套件沒有 `HARM_CATEGORY_TOXICITY` 等舊分類。單元測試沒有涵蓋這一點
+  3. 新套件沒有 `HARM_CATEGORY_TOXICITY` 等 6 個舊分類，`gemini` 後端無法建立，所以移除
+  4. 查詢工具出錯時，舊套件把錯誤交回模型，新套件預設中斷整次呼叫。改為明確指定 `handle_tool_errors=True`
+  5. 回應帶有 thought signature 時，舊套件給文字，新套件給一包 dict，兩個後端都會發生。舊程式會把 dict 直接轉成字串，混進產生的程式碼，改為只取出文字
+- 修正後在全新環境執行完整測試，結果見下方「T006 結果」。
 - `vertexai` 後端可以建立，但 `ChatVertexAI` 已標示棄用，會在 langchain-google-vertexai 4.0 移除，所以要釘住 3.x。
 
-**未驗證**：新套件下的真實 Vertex AI 呼叫。由 S1 確認。
+**T006 結果**（2026-12-30，Python 3.13）：253 通過、1 失敗、3 略過。原有測試與升級前相同（218／1／3），其餘 35 項是新增的。相依套件沒有衝突，Python 3.11 也能安裝同一組版本（只解析，沒有執行測試）。`setup.sh` 接著安裝的 Fuzz Introspector 釘住的版本，也符合新套件的需求。
+
+**未驗證**：新套件下的真實 Vertex AI 呼叫，由 S1 確認。`gemini` 後端仍會送出 `HARM_CATEGORY_UNSPECIFIED`，API 是否接受也沒有驗證；預設的 `vertexai` 後端沒有這個設定。
 
 **替代方案**
 
@@ -222,7 +227,7 @@ seed_probe 包成一個工具：主 agent 給目標與線索，它回傳摘要�
 
 | # | 要回答的問題 | 需要 | 會影響 |
 | --- | --- | --- | --- |
-| S1 | 新套件能不能呼叫 Vertex AI？哪個 Flash 型號可用？工具呼叫與 token 紀錄正不正常？ | GCP 憑證，約 10 次短呼叫 | D1、D3 |
+| S1 | 新套件能不能呼叫 Vertex AI？哪個 Flash 型號可用？工具呼叫與 token 紀錄正不正常？ | GCP 憑證，每個型號約 6 次短呼叫；呼叫失敗時舊版會自動重試，次數會增加 | D1、D3 |
 | S2 | 批次執行輸入多快？路徑與數值能不能分出高下？每個候選的 build 要多久？ | 實驗機的 OSS-Fuzz build 與 corpus，不用 LLM | D6、D11 |
 | S3 | 只用少數工具的主 agent，能不能在 1 個 blocker 上完整跑完？ | 以上兩者 | D4、D6、D7 |
 

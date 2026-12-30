@@ -131,3 +131,51 @@ def test_same_thread_keeps_the_conversation(make_client):
     client.generate("two", thread_id=7)
 
     assert [message.content for message in seen[1]] == ["one", "first", "two"]
+
+
+SIGNED_TEXT = "<fuzz_target>int a;</fuzz_target>"
+
+
+# LangChain 1.x wraps signed or Gemini 3 text in blocks; 0.3 returned a plain string.
+@pytest.mark.parametrize(
+    "content",
+    [
+        SIGNED_TEXT,
+        [SIGNED_TEXT],
+        [{"type": "text", "text": SIGNED_TEXT, "thought_signature": "c2ln"}],
+        [{"type": "thinking", "thinking": "private notes"}, {"type": "text", "text": SIGNED_TEXT}],
+        [{"type": "thinking", "thinking": "private notes"}, SIGNED_TEXT],
+    ],
+)
+def test_generate_reads_text_from_every_content_shape(make_client, content):
+    client = make_client("gemini")
+    _script(client, [AIMessage(content)])
+
+    assert client.generate("prompt", thread_id=1) == "int a;"
+
+
+def test_unmarked_text_block_is_returned_without_its_wrapper(make_client):
+    client = make_client("gemini")
+    _script(client, [AIMessage([{"type": "text", "text": '{"reason": "x"}', "thought_signature": "c2ln"}])])
+
+    assert client.generate("prompt", thread_id=1) == '{"reason": "x"}'
+
+
+def test_seed_and_dictionary_generation_read_text_blocks(make_client):
+    client = make_client("gemini")
+
+    def reply(text):
+        return RunnableLambda(lambda messages: AIMessage([{"type": "text", "text": text}]))
+
+    client._llm_without_tools = reply("<seeds>```one```\n```two```</seeds>")
+    assert client.generate_seeds("prompt") == ["one", "two"]
+    client._llm_without_tools = reply('```text\nkw="MEMO"\n```')
+    assert client.generate_dict("prompt") == 'kw="MEMO"'
+
+
+def test_response_without_text_or_tool_calls_is_rejected():
+    for content in ("", [], [{"type": "thinking", "thinking": "private notes"}]):
+        with pytest.raises(ValueError, match="empty response"):
+            llm_client.ensure_response_not_empty(AIMessage(content))
+    with_tool = _tool_call("search_function", SEARCH_ARGS)
+    assert llm_client.ensure_response_not_empty(with_tool) is with_tool

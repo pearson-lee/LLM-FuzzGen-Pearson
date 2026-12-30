@@ -24,10 +24,10 @@
 - [x] T001 [P] 在 `unitest/test_legacy_prompt_snapshot.py` 固定舊版行為：independent 的 `build_iteration_prompt`、dependent 的 seed 與 harness 的 `build_prompt`，用固定輸入比對完整文字；在現行程式上必須通過
 - [x] T002 [P] 在 `unitest/test_legacy_dispatch_contract.py` 固定 `classify_blocker` 回傳的欄位，以及 `run_blocker_pipeline` 寫入 `blocker_attempts.jsonl` 的欄位；在現行程式上必須通過
 - [x] T003 [P] 在 `unitest/test_llm_client_backends.py` 寫測試：不連網路時，`gemini` 與 `vertexai` 後端都能建立，且溫度、token 上限與安全設定不變
-- [ ] T004 升級 `requirements.txt` 到 LangChain／LangGraph 1.x 並釘住版本，加入 `langgraph-checkpoint-sqlite`，`langchain-google-vertexai` 釘在 3.x（D1）
-- [ ] T005 修正 v1 相容問題：`prompts/prompt_generator.py` 與 `llm_interface/llm_client.py` 的 import，以及 `llm_interface/llm_client.py` 中 `gemini` 不再存在的安全分類；不改其他行為（D1）
-- [ ] T006 執行完整 `unitest/`，與升級前的基準比較（218 通過、1 失敗、3 略過，另加 T001～T003），把結果記在 `specs/001-blocker-case-outcome/research.md` 的 D1
-- [ ] T007 [P] 撰寫 `scripts/spikes/s1_llm_smoke.py`：列出要呼叫的次數，沒有加 `--confirm` 就不執行；檢查舊版 `LLMClient` 與新的 `create_agent` 都能呼叫、工具呼叫正常、有 token 數
+- [x] T004 升級 `requirements.txt` 到 LangChain／LangGraph 1.x 並釘住版本，加入 `langgraph-checkpoint-sqlite`，`langchain-google-vertexai` 釘在 3.x（D1）
+- [x] T005 修正 v1 相容問題：`prompts/prompt_generator.py` 與 `llm_interface/llm_client.py` 的 import，以及 `llm_interface/llm_client.py` 中不再存在的安全分類、工具錯誤的處理、回應格式；不改其他行為（D1 列出五處）
+- [x] T006 執行完整 `unitest/`，與升級前的基準比較（218 通過、1 失敗、3 略過，另加 T001～T003），把結果記在 `specs/001-blocker-case-outcome/research.md` 的 D1
+- [x] T007 [P] 撰寫 `scripts/spikes/s1_llm_smoke.py`：列出要呼叫的次數，沒有加 `--confirm` 就不執行；檢查舊版 `LLMClient` 與新的 `create_agent` 都能呼叫、工具呼叫正常、有 token 數
 - [ ] T008 〔需同意〕S1：執行 `scripts/spikes/s1_llm_smoke.py`，確認可用的 Flash 型號，把結果寫入 `specs/001-blocker-case-outcome/research.md` 的 D1、D3；失敗就停下來，與使用者討論改用兩個環境
 
 **Checkpoint**: 舊版測試結果不變。T008 可以晚點做，但必須在任何真實執行之前完成

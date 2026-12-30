@@ -11,7 +11,7 @@
 
 ## Technical Context
 
-**Language/Version**: Python 3.13（雲端環境實測；實驗機版本未確認）
+**Language/Version**: Python 3.11（README 要求）；雲端測試使用 3.13
 
 **Primary Dependencies**: LangChain 1.x、LangGraph 1.x、langchain-google-genai 4.x、langgraph-checkpoint-sqlite；langchain-google-vertexai 釘在 3.x（D1）
 
@@ -40,7 +40,7 @@
 | V. 一次只驗證一個假設 | S1～S3 先做；第一版只驗證「主 agent 是否可行」 | 通過 |
 | 花費要先取得同意 | S1、S3 與 24 個案例執行前都要取得同意 | 通過 |
 
-**原則 II 的條件**：升級套件會換掉舊版使用的 SDK。單元測試結果相同，但真實呼叫沒有驗證，而且 `gemini` 後端需要修正才能建立。S1 失敗就改成兩個環境。
+**原則 II 的條件**：升級套件會換掉舊版使用的 SDK。單元測試結果相同，相容問題已修正（D1），但真實呼叫沒有驗證。S1 失敗就改成兩個環境。
 
 設計完成後重新檢查，結果不變。
 
@@ -100,7 +100,7 @@ unitest/agentic/              # 新版的測試
 
 | 階段 | 內容 | 完成的判斷 |
 | --- | --- | --- |
-| A. 保護舊版 | 記錄舊版的 token 與耗時；用測試固定舊版的 prompt 與回傳格式；升級套件並修正三處 | 現有測試結果不變 |
+| A. 保護舊版 | 記錄舊版的 token 與耗時；用測試固定舊版的 prompt 與回傳格式；升級套件並修正相容問題 | 現有測試結果不變 |
 | ★ S1 | 真實呼叫的小實驗（要花費） | 選定模型；失敗就改用兩個環境 |
 | B. 切換與骨架 | `--blocker-engine`、Case、紀錄、候選清理、交接；主 agent 用固定腳本的假模型 | 五種結束方式都能走完，專案沒有殘留檔案 |
 | C. 最小的主 agent | `read_source`、`search_function`、`line_coverage`、`write_harness`、`submit_candidate`、`submit_verdict`；Verifier 與停止規則 | 假模型的「失敗一次、第二次翻轉」情境通過 |
