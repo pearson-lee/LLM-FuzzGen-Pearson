@@ -43,14 +43,23 @@
 
 **T006 結果**（2026-12-30，Python 3.13）：253 通過、1 失敗、3 略過。原有測試與升級前相同（218／1／3），其餘 35 項是新增的。相依套件沒有衝突，Python 3.11 也能安裝同一組版本（只解析，沒有執行測試）。`setup.sh` 接著安裝的 Fuzz Introspector 釘住的版本，也符合新套件的需求。
 
-**S1 結果**（2026-12-30，實驗機，Python 3.11，`vertexai` 後端，執行兩次）：**未完成**。兩次都在第一項 `reachable` 收到 `403 PERMISSION_DENIED`，原因是設定檔中的 GCP 專案沒有啟用計費；其餘三項（`legacy_text`、`legacy_tool`、`new_agent`）略過。
+**S1 結果**（2026-12-30，實驗機，Python 3.11，`vertexai` 後端）：**以 `gemini-3.8-flash` 四項全部通過**（`llm-fuzzgen` 專案、`global`），新舊版可以共用同一個環境，不必分成兩個。
 
-- 可以確定：新套件能取得憑證並把請求送到 Google。
+| 檢查 | 結果 | 輸入／輸出 token | 秒 |
+| --- | --- | --- | --- |
+| reachable | 通過，內容格式是 list | 7／88 | 3.15 |
+| legacy_text | 通過 | 1252／14 | 7.58 |
+| legacy_tool | 通過，工具呼叫 1 次 | 2596／35 | 23.29 |
+| new_agent | 通過，工具呼叫 1 次 | 175／92 | 4.34 |
+
+只各跑一次，是連線與格式的檢查，不代表 harness 品質。
+
+先前以 `gemini-helium` 測試的經過：前兩次用設定檔中的專案，都在第一項 `reachable` 收到 `403 PERMISSION_DENIED`，原因是設定檔中的 GCP 專案沒有啟用計費；其餘三項（`legacy_text`、`legacy_tool`、`new_agent`）略過。
+
 - 第三次改用 `llm-fuzzgen` 專案：執行 580 秒後因時限中止，輸出留在緩衝區而遺失，**不知道停在哪一項**。之後不經 LangChain 直接呼叫 API，8 次都是 `429 RESOURCE_EXHAUSTED`（見 D3）；舊版 client 會自動重試，推測是跑很久的原因。
 - 重跑時要用 `python -u`，每項結果才會立即顯示。
-- 不能確定：新套件的文字回應、工具呼叫與 token 紀錄是否正常。這次失敗和套件版本無關，**不構成改用兩個環境的理由**。
 
-**未驗證**：新套件下的真實 Vertex AI 呼叫，由 S1 確認。`gemini` 後端仍會送出 `HARM_CATEGORY_UNSPECIFIED`，API 是否接受也沒有驗證；預設的 `vertexai` 後端沒有這個設定。
+**未驗證**：`gemini` 後端仍會送出 `HARM_CATEGORY_UNSPECIFIED`，API 是否接受也沒有驗證；預設的 `vertexai` 後端沒有這個設定。
 
 **替代方案**
 
@@ -89,6 +98,8 @@ seed_probe 包成一個工具：主 agent 給目標與線索，它回傳摘要�
 - Google 的文件把 2.5 系列在 Vertex AI 的停用日期列為「不早於 2026-10-16」，這個日期已經過了。**是否還能呼叫沒有驗證**，由 S1 確認。
   [Model versions and lifecycle](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions)
 - 換型號時，`thinking_budget` 等參數可能也要調整。
+
+**S1 可用型號：`gemini-3.8-flash`**（2026-12-30，`llm-fuzzgen` 專案、`global`，四項通過，數據見 D1）。`config/config.yaml` 的預設型號、專案與區域**尚未更改**，等使用者決定；目前以 `VERTEXAI_PROJECT_ID`、`VERTEXAI_LOCATION` 環境變數指定。`us-central1` 沒有測試。
 
 **候選型號 `gemini-helium`**（使用者 2026-12-30 指定，**已嘗試呼叫，尚未得到模型回應**）
 
