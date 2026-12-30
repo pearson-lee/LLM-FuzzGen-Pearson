@@ -3111,7 +3111,7 @@ def run_seed_generation(args: argparse.Namespace) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Generate a blocker-oriented Python seed generator with an LLM.")
     parser.add_argument("--backend", default="vertexai", choices=["gemini", "vertexai", "openrouter", "ollama"])
-    parser.add_argument("--model", default="gemini-2.5-flash")
+    parser.add_argument("--model", default=config.MODEL_NAME)
     parser.add_argument("--project-name", required=True)
     parser.add_argument("--function-name", required=True)
     parser.add_argument("--branch-line-number", required=True)

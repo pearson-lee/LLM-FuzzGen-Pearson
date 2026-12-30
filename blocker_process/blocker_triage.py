@@ -1065,7 +1065,7 @@ def run_offline_triage(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Offline and shared C/C++ blocker solvability triage.")
     parser.add_argument("--backend", default="vertexai", choices=["gemini", "vertexai", "openrouter", "ollama"])
-    parser.add_argument("--model", default="gemini-2.5-flash")
+    parser.add_argument("--model", default=config.MODEL_NAME)
     parser.add_argument("--attempts-jsonl", type=Path, required=True)
     parser.add_argument("--blocker-json-path", type=Path, action="append", default=[])
     parser.add_argument("--manual-labels-csv", type=Path, default=None)

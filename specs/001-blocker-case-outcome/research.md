@@ -94,12 +94,12 @@ seed_probe 包成一個工具：主 agent 給目標與線索，它回傳摘要�
 
 **注意**
 
-- 目前預設是 `gemini-2.5-flash`（`config/config.yaml`），但歷史 353 筆用的是 `gemini-2.5-pro`。24 個案例的舊版會重跑，所以比較仍然公平，但**不能拿來和 158/353 直接比**。
-- Google 的文件把 2.5 系列在 Vertex AI 的停用日期列為「不早於 2026-10-16」，這個日期已經過了。**是否還能呼叫沒有驗證**，由 S1 確認。
+- 原本的預設是 `gemini-2.5-flash`，而歷史 353 筆用的是 `gemini-2.5-pro`。24 個案例的舊版會重跑，所以比較仍然公平，但**不能拿來和 158/353 直接比**。
+- Google 的文件把 2.5 系列在 Vertex AI 的停用日期列為「不早於 2026-10-16」，這個日期已經過了。2.5 沒有用 S1 測試，直接換掉。
   [Model versions and lifecycle](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions)
 - 換型號時，`thinking_budget` 等參數可能也要調整。
 
-**S1 可用型號：`gemini-3.8-flash`**（2026-12-30，`llm-fuzzgen` 專案、`global`，四項通過，數據見 D1）。`config/config.yaml` 的預設型號、專案與區域**尚未更改**，等使用者決定；目前以 `VERTEXAI_PROJECT_ID`、`VERTEXAI_LOCATION` 環境變數指定。`us-central1` 沒有測試。
+**S1 可用型號：`gemini-3.8-flash`**（2026-12-30，`llm-fuzzgen` 專案、`global`，四項通過，數據見 D1）。使用者 2026-12-30 決定三項預設值都改成這個組合，寫在 `config/config.yaml`；各指令的 `--model` 預設也改為讀這個設定，不再各自寫死。`us-central1` 沒有測試。
 
 **候選型號 `gemini-helium`**（使用者 2026-12-30 指定，**已嘗試呼叫，尚未得到模型回應**）
 

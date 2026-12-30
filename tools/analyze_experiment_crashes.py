@@ -15,6 +15,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+import config.config as config
 from crash_analyzer.crash_analyzer import CrashAnalyzer
 from external.oss_fuzz import OSSFuzz
 from llm_interface.llm_client import LLMClient
@@ -71,8 +72,8 @@ def _parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--model",
-        default="gemini-2.5-pro",
-        help="Model name. Defaults to gemini-2.5-pro.",
+        default=config.MODEL_NAME,
+        help="Model name. Defaults to MODEL_NAME in config.yaml.",
     )
     parser.add_argument(
         "--temperature",

@@ -2,7 +2,7 @@
 
 ## 正常安裝（建議路徑）
 
-本節只寫目前已實際驗證的標準安裝方式：Windows + WSL2 Ubuntu 22.04 x86_64、Docker Desktop、`main` branch、Vertex AI `gemini-2.5-pro`，並完整啟用 blocker、SymCC、STL tracing 與 GDB runtime call-chain。若環境或需求不同，請直接看後面的「例外狀況與替代方案」。
+本節只寫目前已實際驗證的標準安裝方式：Windows + WSL2 Ubuntu 22.04 x86_64、Docker Desktop、`main` branch、Vertex AI，並完整啟用 blocker、SymCC、STL tracing 與 GDB runtime call-chain。若環境或需求不同，請直接看後面的「例外狀況與替代方案」。
 
 開始前建議準備至少 8 CPU cores、16 GB RAM 與 120 GB 可用空間；首次安裝必須能連線到 GitHub、GCR、Ubuntu package repositories、Google Storage、各 target source repository 與 Vertex AI。標準流程只需要依序完成本節 1–9，再執行後面的「正常執行」。
 
@@ -180,7 +180,7 @@ ROOT_DIR="$PWD" ./scripts/setup_symcc_stl.sh
 
 ### 8. 設定 Vertex AI
 
-正式實驗使用 Vertex AI `gemini-2.5-pro`。先安裝 Google Cloud CLI 並建立 Application Default Credentials：
+預設使用 Vertex AI `gemini-3.8-flash`（2.5 系列已淘汰；2026-07 至 08 的歷史實驗使用 `gemini-2.5-pro`，不能直接和新結果比較）。先安裝 Google Cloud CLI 並建立 Application Default Credentials：
 
 ```bash
 # 只在使用預設 Vertex AI backend 時安裝 Google Cloud CLI。
@@ -195,10 +195,10 @@ sudo apt install -y google-cloud-cli
 gcloud init
 gcloud auth application-default login
 export VERTEXAI_PROJECT_ID='YOUR_GCP_PROJECT_ID'
-export VERTEXAI_LOCATION='us-central1'
+export VERTEXAI_LOCATION='global'
 ```
 
-執行時仍要明確傳入 `--llm vertexai --model gemini-2.5-pro`；省略 `--model` 會使用程式預設的 `gemini-2.5-flash`，不是正式實驗設定。不要把 credential 或 API key commit 到 repo。
+型號、專案與區域的預設值都在 `config/config.yaml`；省略 `--model` 就使用其中的 `MODEL_NAME`。不要把 credential 或 API key commit 到 repo。
 
 ### 9. 驗證正常安裝
 
@@ -280,7 +280,7 @@ python3 main.py run_all_fuzzer cjson \
   --blocker-refresh-branch-growth-threshold 0.05 \
   --blocker-refresh-branch-growth-floor 50 \
   --llm vertexai \
-  --model gemini-2.5-pro
+  --model gemini-3.8-flash
 ```
 
 這個流程不會下載 OSS-Fuzz 公開 corpus。`run_fuzzer` 會建立或沿用 `external/oss-fuzz/build/corpus/cjson/<fuzzer>/` 的本地 corpus；coverage 固定使用 `--no-corpus-download`；blocker 觸發的 Introspector report 也會使用本地 fuzzing corpus，不會傳入 `--public-corpora`。
@@ -303,7 +303,7 @@ python3 main.py run_all_fuzzer cjson \
 | Host OS | Ubuntu 22.04 x86_64 on WSL2 | `setup.sh` 會檢查 Ubuntu 22.04；完整流程目前只在此環境驗證 |
 | Host Python | Python 3.11.x；驗證環境為 3.11.13 | 主程式與 local Introspector API |
 | Docker | Docker Desktop with WSL2 Linux containers；驗證環境 client/server 為 28.4.0 | 提供 OSS-Fuzz builder、runner 與 project containers |
-| 實驗用 LLM | Vertex AI `gemini-2.5-pro` | 正式實驗執行參數；不是程式內預設的 `gemini-2.5-flash` |
+| 實驗用 LLM | Vertex AI `gemini-3.8-flash` | `config/config.yaml` 的預設值；歷史實驗使用 `gemini-2.5-pro` |
 | OSS-Fuzz snapshot | [`9f58c388aa52b9641260211a546ceb42b23f9fcf`](https://github.com/google/oss-fuzz/commit/9f58c388aa52b9641260211a546ceb42b23f9fcf) | `external/oss-fuzz/` 是此 upstream snapshot 加上本專案修改，不是 submodule；差異見 `external/patches/oss-fuzz.patch` |
 | Fuzz Introspector | package `0.1.10`；[`8944d0b001754f60a602c95a816880f885f1e38d`](https://github.com/ossf/fuzz-introspector/commit/8944d0b001754f60a602c95a816880f885f1e38d) | `external/fuzz-introspector/` 與 OSS-Fuzz `base-clang` 固定此 commit；差異見 `external/patches/fuzz-introspector.patch` |
 | OSS-Fuzz LLVM | `llvmorg-18.1.8` | fuzzing、coverage 與 Introspector build |
@@ -410,10 +410,10 @@ solver 與 `scripts/test_symcc_builds.sh` 偵測到這個檔案後，會自動�
 ```bash
 export GOOGLE_APPLICATION_CREDENTIALS='/absolute/path/to/service-account.json'
 export VERTEXAI_PROJECT_ID='YOUR_GCP_PROJECT_ID'
-export VERTEXAI_LOCATION='us-central1'
+export VERTEXAI_LOCATION='global'
 ```
 
-credential 檔不可放進 repo 或 commit。正式實驗參數仍使用 `--llm vertexai --model gemini-2.5-pro`。
+credential 檔不可放進 repo 或 commit。型號預設為 `config/config.yaml` 的 `MODEL_NAME`。
 
 ### 改用其他 LLM backend
 

@@ -1162,7 +1162,7 @@ def classify_blocker(args: argparse.Namespace, execute_pipeline: bool = True) ->
 def main():
     parser = argparse.ArgumentParser(description="Classify blocker via template and dispatch to appropriate program.")
     parser.add_argument("--backend", default="vertexai", choices=["gemini", "vertexai", "openrouter", "ollama"])
-    parser.add_argument("--model", default="gemini-2.5-flash")
+    parser.add_argument("--model", default=config.MODEL_NAME)
 
     parser.add_argument("--project-name", required=True)
     parser.add_argument("--function-name", default=None)

@@ -3,8 +3,8 @@
 
 Calls a paid model, so it only prints its plan unless --confirm is given.
 
-    python scripts/spikes/s1_llm_smoke.py --model gemini-2.5-flash
-    python scripts/spikes/s1_llm_smoke.py --model gemini-2.5-flash --confirm --output s1.json
+    python scripts/spikes/s1_llm_smoke.py --model gemini-3.8-flash
+    python scripts/spikes/s1_llm_smoke.py --model gemini-3.8-flash --confirm --output s1.json
 """
 
 import argparse

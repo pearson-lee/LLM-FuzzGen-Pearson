@@ -14,6 +14,8 @@ PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, PROJECT_ROOT)
 sys.path.insert(0, os.path.join(PROJECT_ROOT, "external", "fuzz-introspector", "src"))
 
+import config.config as config  # noqa: E402
+
 try:
     from blocker_process.global_blocker_selector import aggregate_and_score_blockers
 except Exception:
@@ -1631,7 +1633,7 @@ def main():
     )
     parser.add_argument("--classify", action="store_true", help="Run blocker classification after extraction")
     parser.add_argument("--backend", default="vertexai", choices=["gemini", "vertexai", "openrouter", "ollama"])
-    parser.add_argument("--model", default="gemini-2.5-flash")
+    parser.add_argument("--model", default=config.MODEL_NAME)
     parser.add_argument("--fuzz-file", default=None, help="Override fuzz target source file path")
     parser.add_argument("--header-file", default=None, help="Optional related header file path")
     parser.add_argument(

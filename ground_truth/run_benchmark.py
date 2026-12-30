@@ -18,13 +18,17 @@ CASES_DIR = BENCHMARK_DIR / "cases"
 SELECTED_DIR = CASES_DIR / "selected_cases"
 PENDING_DIR = CASES_DIR / "pending_cases"
 REPO_ROOT = BENCHMARK_DIR.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+import config.config as config  # noqa: E402
 
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Run Ground Truth Blocker Classifier Benchmark")
     parser.add_argument("--case", default=None, help="Specific case ID to run (e.g. cjson_update_offset_547)")
     parser.add_argument("--pending", action="store_true", help="Run benchmark on pending_cases/ instead of selected_cases/")
-    parser.add_argument("--model", default="gemini-2.5-flash", help="LLM model name (default: gemini-2.5-flash)")
+    parser.add_argument("--model", default=config.MODEL_NAME, help="LLM model name. Defaults to MODEL_NAME in config.yaml.")
     parser.add_argument("--backend", default="vertexai", choices=["vertexai", "gemini", "openrouter", "ollama"], help="LLM backend")
     parser.add_argument("--output", default=str(BENCHMARK_DIR / "benchmark_results.json"), help="Output JSON path")
     return parser.parse_args()

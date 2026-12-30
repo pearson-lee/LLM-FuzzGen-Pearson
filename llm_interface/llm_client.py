@@ -115,12 +115,12 @@ class LLMClient:
                     "VERTEXAI_PROJECT_ID",
                     os.getenv(
                         "GOOGLE_CLOUD_PROJECT",
-                        getattr(config, "VERTEXAI_PROJECT_ID", "project-7593333e-b728-4561-b67"),
+                        config.VERTEXAI_PROJECT_ID,
                     ),
                 )
                 LOCATION = os.getenv(
                     "VERTEXAI_LOCATION",
-                    getattr(config, "VERTEXAI_LOCATION", "us-central1"),
+                    config.VERTEXAI_LOCATION,
                 )
 
                 vertexai.init(project=PROJECT_ID, location=LOCATION)
@@ -137,8 +137,6 @@ class LLMClient:
                     },
                     project=PROJECT_ID,
                     location=LOCATION,
-                    # location="us-central1",
-                    # location="europe-west1",
                 )
                 # langchain-google-vertexai accepts timeout as a per-request
                 # runtime kwarg, not as a ChatVertexAI constructor field.

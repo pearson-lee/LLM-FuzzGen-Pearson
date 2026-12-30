@@ -3106,7 +3106,7 @@ def _parse_args() -> argparse.Namespace:
     parser_process.add_argument(
         "--model",
         type=str,
-        default="gemini-2.5-flash",
+        default=config.MODEL_NAME,
         help="Specify the model name to use, overriding the default in config.",
     )
     add_periodic_coverage_args(parser_process)
@@ -3162,7 +3162,7 @@ def _parse_args() -> argparse.Namespace:
     parser_run.add_argument(
         "--model",
         type=str,
-        default="gemini-2.5-flash",
+        default=config.MODEL_NAME,
         help="Specify the model name to use, overriding the default in config.",
     )
     parser_run.add_argument(
@@ -3375,7 +3375,7 @@ def _parse_args() -> argparse.Namespace:
     parser_blocker.add_argument(
         "--model",
         type=str,
-        default="gemini-2.5-flash",
+        default=config.MODEL_NAME,
         help="Specify the model name to use, overriding the default in config.",
     )
     parser_blocker.add_argument(

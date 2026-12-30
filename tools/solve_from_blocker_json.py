@@ -17,6 +17,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+import config.config as config  # noqa: E402
 from blocker_process.blocker_classifier import resolve_fuzz_target_path
 
 
@@ -51,7 +52,7 @@ def main() -> None:
     parser.add_argument("--header-file", default=None, help="選填：傳遞給 extractor 的 header 路徑")
     parser.add_argument("--max-gdb-inputs", type=int, default=0, help="GDB 最多嘗試的 corpus 數（0 = 全部）")
     parser.add_argument("--backend", default="vertexai", choices=["gemini", "vertexai", "openrouter", "ollama"])
-    parser.add_argument("--model", default="gemini-2.5-flash")
+    parser.add_argument("--model", default=config.MODEL_NAME)
     parser.add_argument("--classify", action="store_true", help="執行 LLM 分類")
     parser.add_argument("--execute-pipeline", action="store_true", help="分類後繼續進入 dependent/independent 求解")
     args = parser.parse_args()
