@@ -1,0 +1,40 @@
+BASE PROMPT
+
+# Iteration Context
+
+This is iteration 2 of 3.
+
+Previous candidate summary:
+- Reached branch line: True
+- Reached blocked-side line: False
+- Blocker branch hit count: 128
+- Blocked side hit count: 0
+- Runtime diagnosis: predicate_state_failure
+- Notes: N/A
+
+Strategy Contract from the previous candidate:
+```text
+trigger_api: demo_parse
+```
+
+Previous candidate code:
+```cpp
+int previous(void);
+```
+
+Compiler API diagnostics from the previous iteration:
+```text
+[{"symbol": "demo_open", "kind": "symbol_not_found"}]
+```
+
+Interpret these diagnostics narrowly: `symbol_not_found` is negative evidence for that spelling in the current build; `wrong_signature` means the API may exist but was called incorrectly; `undefined_link` means declaration/implementation linkage must be checked. Do not convert every compile failure into proof that an API does not exist.
+
+This is bounded strategy replanning, not compile repair:
+- `route_failure`: redesign the API route or prerequisite setup so the branch line is reached.
+- `predicate_state_failure`: preserve the working route, but redesign the constructor/setter sequence so the blocked predicate state changes.
+- `coverage_error`: fix the target/evaluation failure before drawing a semantic conclusion.
+- `runtime_sanity_failed`: repair the sanitizer-reported ownership or object-lifetime bug while preserving every Strategy Contract anchor. Do not remove the blocker trigger to silence the crash.
+- `contract_parse_error`: emit a complete canonical Strategy Contract before attempting compilation.
+- `strategy_replan_required`: keep the required state and trigger API, but replace the non-compiling constructor/API sequence with a different supported strategy.
+
+Revise the target based on this diagnosis. Do not repeat a candidate that keeps the same blocker coverage behavior.

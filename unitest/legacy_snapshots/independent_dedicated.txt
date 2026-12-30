@@ -1,0 +1,225 @@
+# Role and Objective
+
+You are an expert software security engineer specializing in LibFuzzer-based coverage-guided fuzzing.
+Your task is to create a new dedicated LibFuzzer target for `demo` (c) whose primary objective is to cross the blocked side in `demo_parse`.
+This stage is more constraint-relaxed than the reference-guided stage: if the reference-guided stage fails, you may completely diverge from the original target's input-consumption order, object flow, and API sequence when needed, while still using the reference target only as project context.
+
+# LibFuzzer Target Construction Guide
+
+1. **Boilerplate & Headers**: Include **all necessary project headers**... If the project is C++, also include `<fuzzer/FuzzedDataProvider.h>`.
+2. **Data Consumption (C++)**: If the target language is C++, use `FuzzedDataProvider` to derive values. For C projects, manage raw pointers and sizes manually without `FuzzedDataProvider`.
+3. **Statelessness**: Ensure the target is stateless and does not call `exit()` or `abort()`, which would terminate the LibFuzzer process.
+4. **Resource Management**: Clean up all allocated memory and handles within the entry function to prevent leaks during LibFuzzer's long-running process.
+
+# Blocker Goal
+
+- Blocker function: `demo_parse`
+- Predicate line: `19` (`if (magic == DEMO_MAGIC) {`)
+- Unreached side line: `20` (`ctx->mode = DEMO_MODE_EXTENDED;`)
+
+# Existing Target Reference
+
+The current target did not solve the blocker. Use it as a reference for project context, but not as a design constraint.
+
+Reference target name: `llm_fuzzgen_demo`
+
+```cpp
+#include <stddef.h>
+#include <stdint.h>
+
+#include "demo.h"
+
+int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
+    demo_ctx ctx = {DEMO_MODE_BASIC};
+    demo_parse(&ctx, data, size);
+    return 0;
+}
+
+```
+
+# Reference-Guided Handoff Summary
+
+Use this summary only to understand what was already tried. Do not anchor on the previous implementation.
+
+```text
+Reference-guided stage failed.
+```
+
+# Relevant Context
+
+## Blocker source file
+`<REPO>/unitest/legacy_snapshots/fixture/demo.c`
+
+## Required context excerpt
+11:     return 0;
+12: }
+13: 
+14: int demo_parse(demo_ctx *ctx, const uint8_t *data, size_t size) {
+15:     uint32_t magic = 0;
+16:     if (demo_read_u32(data, size, &magic) != 0) {
+17:         return -1;
+18:     }
+19:     if (magic == DEMO_MAGIC) {
+20:         ctx->mode = DEMO_MODE_EXTENDED;
+21:         return 1;
+22:     }
+23:     return 0;
+24: }
+12: }
+13: 
+14: int demo_parse(demo_ctx *ctx, const uint8_t *data, size_t size) {
+15:     uint32_t magic = 0;
+16:     if (demo_read_u32(data, size, &magic) != 0) {
+17:         return -1;
+18:     }
+19:     if (magic == DEMO_MAGIC) {
+20:         ctx->mode = DEMO_MODE_EXTENDED;
+21:         return 1;
+22:     }
+23:     return 0;
+24: }
+
+## Targeted symbol evidence
+```text
+N/A: no symbol evidence collected (no source mirror directory found; No project source mirror files were available.).
+```
+
+Treat this section as structural source evidence, not a pre-selected solution. A declaration proves that an API exists with the shown signature; it does not prove that the API establishes the required state. `unknown` means evidence is incomplete and must not be treated as either active or absent.
+
+## Fallback source excerpt
+```text
+#include "demo.h"
+
+#define DEMO_MAGIC 0x4d454d4fu
+
+static int demo_read_u32(const uint8_t *data, size_t size, uint32_t *out) {
+    if (size < 4) {
+        return -1;
+    }
+    *out = (uint32_t)data[0] | ((uint32_t)data[1] << 8) |
+           ((uint32_t)data[2] << 16) | ((uint32_t)data[3] << 24);
+    return 0;
+}
+
+int demo_parse(demo_ctx *ctx, const uint8_t *data, size_t size) {
+    uint32_t magic = 0;
+    if (demo_read_u32(data, size, &magic) != 0) {
+        return -1;
+    }
+    if (magic == DEMO_MAGIC) {
+        ctx->mode = DEMO_MODE_EXTENDED;
+        return 1;
+    }
+    return 0;
+}
+
+```
+
+## Runtime Call Trace (from failed run)
+The following is the call trace that FAILED to solve the blocker. Use it to understand and avoid the failed route, not to mimic it blindly.
+LLVMFuzzerTestOneInput -> demo_parse
+
+## Failed Trace Source Codes
+int demo_parse(...) { /* runtime */ }
+
+## Fallback header excerpt
+```text
+#ifndef DEMO_H
+#define DEMO_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+typedef enum { DEMO_MODE_BASIC, DEMO_MODE_EXTENDED } demo_mode;
+
+typedef struct {
+    demo_mode mode;
+} demo_ctx;
+
+int demo_parse(demo_ctx *ctx, const uint8_t *data, size_t size);
+
+#endif
+
+```
+
+## CFG call chain
+```text
+LLVMFuzzerTestOneInput
+  demo_parse
+```
+
+## CFG source codes
+```text
+int demo_parse(...) { /* cfg */ }
+```
+
+## Candidate blocker call sites
+```text
+llm_fuzzgen_demo.c:8 demo_parse(&ctx, data, size)
+```
+
+Use build status and local guards to reject incompatible call sites. Prefer an active call site whose API path can legally establish the blocked-side condition; treat unknown build status as insufficient evidence, not as proof that the call site is active.
+
+## Optional triggering input
+- Path: `inline`
+- Preview:
+```text
+inline-seed
+```
+
+# Analysis Workflow
+
+**CRITICAL INSTRUCTION**: The runtime call trace provided above is from a **FAILED** attempt and might be an "Input Independent" dead-end (e.g., the API restricts user data, such as a bool converter filtering out numeric strings). 
+
+You MUST NOT blindly stick to mimicking the failed trace. Instead, act as an AI agent:
+1. Identify if the current path restricts the data from satisfying the blocked predicate.
+2. If it does, **USE YOUR TOOLS** to explore alternative routes.
+   - Use the **`function_cross_references`** tool to query what other functions call `demo_parse`. 
+   - **Important Search Strategy**: If `function_cross_references` returns 0 results (often due to C++ const/pointer spacing differences in signatures), fallback to the **`search_function`** tool.
+   - When using **`search_function`**, DO NOT just search for the exact target name. Search for broader method-name fragments, return-type keywords, parameter-related terms, or relevant class/type names inferred from the blocker's source context to discover public methods that allow more controllable user data to reach the blocked predicate.
+3. Base your new LibFuzzer target on the cleanest, most direct path found through your tool usage, while deliberately avoiding the previously failed route when it imposes input-independent restrictions.
+4. If no viable alternative public API route is identified, still generate the best available blocker-oriented attempt, but insert a concise source comment near the relevant logic stating: `// NOTE: No viable alternative public API route was identified from the available evidence.`
+
+# Design Requirements
+
+- **Self-Containedness**: The generated code must include all required `#include` directives for the target project's library to ensure successful compilation.
+- First ensure the blocked side can actually be crossed. Blocker crossing is the minimum success condition.
+- Prioritize reaching this specific blocker over general coverage.
+- After ensuring the blocker can be crossed, prefer target structures that continue into additional realistic project logic and preserve downstream exploration potential.
+- Prefer public high-level API routes first, then public lower-level component APIs, and only use direct utility/helper calls as a fallback.
+- Build the shortest realistic LibFuzzer API sequence that crosses the blocker without unnecessarily collapsing the reachable downstream state space.
+- Maintain strict memory safety and use public APIs only.
+- **Language Constraints**: The target must be written in the project language `c`. The constraint-relaxed nature of this stage applies only to API sequence, object flow, and input-consumption strategy; it does not relax the project language. If the target language is C, write strict C: do not use C++ headers, `extern "C"`, `std::`, references, classes, templates, `new`/`delete`, or `<fuzzer/FuzzedDataProvider.h>`. Only use `FuzzedDataProvider` when `c` is C++.
+- Treat the reference-guided handoff summary as prior evidence, not as a base implementation. Structural redesign is allowed and encouraged when local refinement already failed.
+
+# Output Requirements
+
+- **CRITICAL**: You must include the appropriate project headers required by the APIs you use.
+- At the top of the returned target, include this concise comment block and fill it with the strategy used by the code:
+```text
+/* BLOCKER_STRATEGY_CONTRACT
+required_state: concrete predicate-relevant state that must hold
+state_constructor: API calls or input structure responsible for creating that state
+trigger_api: API call that reaches the blocker
+preserved_invariants: properties compile repair must not remove
+END_BLOCKER_STRATEGY_CONTRACT */
+```
+- Keep the contract implementation-specific enough to distinguish the proposed state constructor from the known failing baseline state.
+- Return only the full dedicated fuzz target inside one `<fuzz_target>` block.
+- The code must be a standalone, compilable LibFuzzer target.
+- Do not include prose outside `<fuzz_target>`.
+
+Example Structure:
+<fuzz_target>
+
+// Please note that in C, you do not need to use `extern "C"` to declare the `LLVMFuzzerTestOneInput` function, as it is a C function, not a C++ function.
+// Additionally, in C, you cannot use FuzzedDataProvider.
+#include <stdint.h>
+#include <stddef.h>
+
+int LLVMFuzzerTestOneInput(const uint8_t *Data, size_t Size) {
+  DoSomethingInterestingWithMyAPI(Data, Size);
+  return 0;
+}
+
+</fuzz_target>

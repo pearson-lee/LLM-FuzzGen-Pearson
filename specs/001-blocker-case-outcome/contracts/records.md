@@ -9,7 +9,7 @@
 | `engine` | `legacy` 或 `agentic`。舊紀錄沒有這個欄位，視為 `legacy` |
 | `model` | 實際使用的模型 |
 | `llm_calls`、`input_tokens`、`output_tokens`、`max_call_input_tokens` | 這個 blocker 的總用量，以及單次呼叫最大的輸入；拿不到時為 `null`，不能填 0 |
-| `step_seconds` | 各步驟耗時 |
+| `step_seconds` | 各步驟耗時。舊版只有「分類」與「求解」兩段；新版細到每次呼叫與每項檢查 |
 | `solved_by` | `main_agent`、`seed_probe`、`legacy_solver` 或 `null` |
 
 只有新版會有：

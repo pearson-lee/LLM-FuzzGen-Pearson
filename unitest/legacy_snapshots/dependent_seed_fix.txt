@@ -1,0 +1,36 @@
+BASE PROMPT
+
+# Generator Repair Context
+
+The previous generator is invalid. This is repair attempt 1 of 2.
+
+Your job in this repair attempt is different from the normal blocker-solving iteration:
+
+- Repair only the generator's low-level executable issues.
+- Preserve the existing blocker-oriented seed strategy unless the error directly requires a local fix.
+- Keep the `build_seeds()` interface and `python generator.py --output-dir DIR` behavior intact.
+- Keep stable family tags and filenames when possible.
+- Do not replace the generator with a brand-new strategy unless the current script is fundamentally unusable.
+
+## Validation failure kind
+syntax_error
+
+## Validation failure output
+```text
+SyntaxError: invalid syntax
+```
+
+## Previous generator rationale
+Try the magic value.
+
+## Previous generator code
+```python
+print('previous'
+```
+
+## Repair instructions
+
+1. Fix the reported validation error first.
+2. Make the smallest correction that restores generator executability.
+3. Preserve the blocker-oriented seed families and intent.
+4. Return the same JSON schema as the normal task, with corrected `generator_code`.

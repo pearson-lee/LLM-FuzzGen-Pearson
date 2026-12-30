@@ -1,0 +1,15 @@
+BASE PROMPT
+
+## Repair Task
+The previous harness attempt failed validation.
+- Failure kind: native_build_error
+- Failure details:
+error: unknown type name 'demo_ctx'
+
+Revise the harness so it preserves the blocker path requirements and passes the reported failure.
+Keep the same JSON output schema as before.
+
+## Previous Harness Code
+```cpp
+int previous(void);
+```

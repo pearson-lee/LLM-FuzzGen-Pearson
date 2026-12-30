@@ -1,0 +1,279 @@
+# Role
+
+You are an expert fuzzing engineer. Generate a **SymCC-friendly harness** for a blocker that was classified as input-dependent.
+
+# Goal
+
+Produce a complete standalone C or C++ source file that can be used as a fuzz target for SymCC:
+
+- It must export `int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)`.
+- It must preserve the original native input format as much as possible.
+- It must avoid `std::string`, `std::vector`, `FuzzedDataProvider`, and unnecessary wrapper layers on the input path.
+- It must call a **reasonable public or normal project API path**, not cheat by directly poking an internal branch-local helper.
+
+# Target Blocker
+
+- Project: `demo`
+- Language: `c`
+- Original fuzz target name: `llm_fuzzgen_demo`
+
+> **Language constraint (enforced):**
+> - If Language is **`c`**: write a plain C file. Do **NOT** use `extern "C"` — it is C++ syntax
+>   and causes a compile error in a C file. The function signature must be exactly:
+>   `int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)` — no `extern "C"` prefix.
+>   Use C standard headers only (`<stdint.h>`, `<stddef.h>`, `<stdlib.h>`, `<string.h>`).
+>   Do NOT use `static_cast<>`, `reinterpret_cast<>`, or any other C++ syntax.
+> - If Language is **`c++`**: `extern "C"` before `LLVMFuzzerTestOneInput` is correct and required.
+- Original fuzz target source path: `<REPO>/unitest/legacy_snapshots/fixture/llm_fuzzgen_demo.c`
+- Target function name: `demo_parse`
+- Source file: `<REPO>/unitest/legacy_snapshots/fixture/demo.c`
+- Source API path: `/src/demo/demo.c`
+- Branch line: `19`
+- Blocked side line: `20`
+
+# Design Intent
+
+This harness is the **clean SymCC retry** after:
+
+1. the blocker was classified as input-dependent,
+2. an LLM seed generator did not solve it,
+3. a limited SymCC probe on the original fuzz target did not solve it.
+
+So your harness should:
+
+- keep the input model close to the original library format,
+- only shorten the API path if doing so does not change blocker-relevant state construction,
+- reduce symbolic noise from STL / FDP / unpacking logic,
+- remain realistic enough to count as a valid project-level fuzz target.
+
+# Harness Fidelity Requirements
+
+The blocker path already exists in the original fuzz target. Your job is to make it cleaner for SymCC without changing the blocker-relevant semantics.
+
+- Keep the blocker-relevant control flow and state-building sequence close to the original fuzz target.
+- Remove symbolic noise only when it does not change object construction, nullability, formats, flags, or the API calls that produce the blocker state.
+- Do not clamp, sanitize, normalize, or replace blocker-relevant input fields unless the original fuzz target already does so.
+- If the original fuzz target already uses raw byte consumption instead of FuzzedDataProvider or STL wrappers, preserve that structure instead of inventing a shorter model.
+- Preserve format constants and execution-trigger steps that materially affect the blocker path, such as follow-up transform/evaluate calls after object creation.
+
+# Reference Includes (from original fuzz target)
+
+The original fuzz target uses these includes. Use them as a **type reference only** — do NOT copy the include paths.
+
+```c
+#include <stddef.h>
+#include <stdint.h>
+
+#include "demo.h"
+```
+
+**CRITICAL**: The original fuzz target was compiled inside Docker where `/src/` paths exist. This SymCC harness is compiled **locally** using `-I` flags AND validated in Docker. Paths like `#include "/src/libpcap/pcap/pcap.h"` or `#include "libpcap/pcap/pcap.h"` will fail. You MUST use `<angle-bracket>` includes that preserve the header's subdirectory structure from the original path (e.g., `<pcap/pcap.h>` not `<pcap.h>`, `<tiffio.h>` for a flat header). This form works in both environments.
+
+# Existing Original Fuzz Target
+
+```cpp
+#include <stddef.h>
+#include <stdint.h>
+
+#include "demo.h"
+
+int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
+    demo_ctx ctx = {DEMO_MODE_BASIC};
+    demo_parse(&ctx, data, size);
+    return 0;
+}
+
+```
+
+# Related Header Code
+
+```cpp
+#ifndef DEMO_H
+#define DEMO_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+typedef enum { DEMO_MODE_BASIC, DEMO_MODE_EXTENDED } demo_mode;
+
+typedef struct {
+    demo_mode mode;
+} demo_ctx;
+
+int demo_parse(demo_ctx *ctx, const uint8_t *data, size_t size);
+
+#endif
+
+```
+
+# Source File Excerpt
+
+```cpp
+#include "demo.h"
+
+#define DEMO_MAGIC 0x4d454d4fu
+
+static int demo_read_u32(const uint8_t *data, size_t size, uint32_t *out) {
+    if (size < 4) {
+        return -1;
+    }
+    *out = (uint32_t)data[0] | ((uint32_t)data[1] << 8) |
+           ((uint32_t)data[2] << 16) | ((uint32_t)data[3] << 24);
+    return 0;
+}
+
+int demo_parse(demo_ctx *ctx, const uint8_t *data, size_t size) {
+    uint32_t magic = 0;
+    if (demo_read_u32(data, size, &magic) != 0) {
+        return -1;
+    }
+    if (magic == DEMO_MAGIC) {
+        ctx->mode = DEMO_MODE_EXTENDED;
+        return 1;
+    }
+    return 0;
+}
+
+```
+
+# Source Window Around Branch
+
+```cpp
+11:     return 0;
+12: }
+13: 
+14: int demo_parse(demo_ctx *ctx, const uint8_t *data, size_t size) {
+15:     uint32_t magic = 0;
+16:     if (demo_read_u32(data, size, &magic) != 0) {
+17:         return -1;
+18:     }
+19:     if (magic == DEMO_MAGIC) {
+20:         ctx->mode = DEMO_MODE_EXTENDED;
+21:         return 1;
+22:     }
+23:     return 0;
+24: }
+```
+
+# Source Window Around Blocked Side
+
+```cpp
+12: }
+13: 
+14: int demo_parse(demo_ctx *ctx, const uint8_t *data, size_t size) {
+15:     uint32_t magic = 0;
+16:     if (demo_read_u32(data, size, &magic) != 0) {
+17:         return -1;
+18:     }
+19:     if (magic == DEMO_MAGIC) {
+20:         ctx->mode = DEMO_MODE_EXTENDED;
+21:         return 1;
+22:     }
+23:     return 0;
+24: }
+```
+
+# Runtime Blocker Segment
+
+```text
+LLVMFuzzerTestOneInput -> demo_parse
+```
+
+# Runtime Blocker Segment Source Codes
+
+```text
+int demo_parse(...) { /* runtime */ }
+```
+
+# CFG Call Chain
+
+```text
+LLVMFuzzerTestOneInput
+  demo_parse
+```
+
+# CFG Source Codes
+
+```text
+int demo_parse(...) { /* cfg */ }
+```
+
+# Candidate Blocker Call Sites
+
+```text
+llm_fuzzgen_demo.c:8 demo_parse(&ctx, data, size)
+```
+
+# Triggering Input Hint
+
+- Path or source: `inline`
+
+```text
+inline-seed
+```
+
+# Reference Template
+
+You may follow this shape when useful, but adapt it to the actual project and API:
+
+```cpp
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+
+// Replace this include with the project API needed to reach the blocker.
+// Example:
+// #include "/src/tinyxml2/tinyxml2.h"
+
+extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
+    char* buffer = static_cast<char*>(malloc(size + 1));
+    if (!buffer) {
+        return 0;
+    }
+
+    memcpy(buffer, data, size);
+    buffer[size] = '\0';
+
+    // TODO:
+    // 1. Create only the minimal objects needed by the project API.
+    // 2. Call the shortest reasonable API path that can still reach the blocker.
+    // 3. Avoid STL wrappers and FuzzedDataProvider in the input path.
+
+    free(buffer);
+    return 0;
+}
+
+```
+
+# Requirements
+
+1. Output a single complete `.c` or `.cpp` file.
+2. Avoid `std::string`, STL containers, and `FuzzedDataProvider`.
+3. If the API expects a NUL-terminated string, create a buffer with `malloc`/`new` and append `\\0`.
+4. Preserve blocker-relevant object construction, nullability, format constants, flags, and follow-up execution steps from the original fuzz target unless they are proven irrelevant.
+5. Do not fabricate impossible state.
+6. Do not silently clamp or normalize blocker-relevant input values unless the original fuzz target already does so.
+7. Do not add symbolic logic or KLEE headers here; this is for SymCC replay.
+8. Keep the harness compact and buildable.
+9. Only use public includes or normal project headers implied by the context.
+10. All `#include` directives MUST use angle-bracket form and preserve the header's subdirectory
+    structure from the original path. The harness is validated in Docker AND compiled locally with
+    `-I` flags — both environments must be satisfied. NEVER copy Docker-specific absolute paths.
+    Rule: strip the project source prefix (`/src/{project}/`), keep the rest as-is.
+    Wrong:   `#include "/src/libpcap/pcap/pcap.h"`  ← absolute Docker path, fails locally
+    Wrong:   `#include "libpcap/pcap/pcap.h"`        ← relative path, fails locally
+    Wrong:   `#include <pcap.h>`                     ← loses subdirectory, may fail in Docker
+    Correct: `#include <pcap/pcap.h>`                ← subdirectory preserved, works everywhere
+    Correct: `#include <tiffio.h>`                   ← flat header (no subdir), works everywhere
+
+# Output Format
+
+Return **only** a single JSON object. No markdown fences. No extra commentary.
+
+The JSON object must have exactly these keys:
+
+- `analysis_summary`: array of short strings
+- `harness_design_rationale`: string
+- `harness_filename`: string
+- `harness_code`: string

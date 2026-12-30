@@ -1,0 +1,58 @@
+BASE PROMPT
+
+# Iteration Context
+
+This is iteration 2 of 3.
+
+You are revising the previous generator based on execution feedback. Keep any working ideas that improved blocker reachability, but change the generator where the evidence shows it is insufficient. Continue producing standalone native-format seeds without assuming a base seed exists.
+
+## Previous generator analysis summary
+- The branch was reached.
+
+## Previous generator rationale
+Try the magic value.
+
+## Previous generator code
+```python
+print('previous')
+```
+
+## Generated seed preview from previous iteration
+```text
+seed_01.bin
+```
+
+## Execution feedback from previous iteration
+```text
+branch=128 blocked=0
+```
+
+## Family-level blocker feedback summary
+```text
+magic: branch=128
+```
+
+## Revision instructions
+
+- Treat this as a blocker-branch-oriented feedback loop, not generic seed generation.
+- First write `failure_analysis`, then `family_decisions`, then `revision_plan`, and only then produce `generator_code`.
+- Keep stable family names for useful families. Do not rename or reshuffle every family on each iteration.
+- If a family reaches the branch line but not the blocked side, refine that family near the blocker condition.
+- If a family cannot reach the branch line, either discard it or replace it with a structurally different family.
+- Distinguish corpus-level coverage from generated-family coverage. If post-merge coverage says the branch is
+  reached but every generated family has branch_hits=0, then the generated seeds did NOT reach the branch. Treat this
+  as did_not_reach_branch, not as predicate_false.
+- If generated families do not reach the branch, revisit [0A API Anchor], [0B Input Layout], and
+  [0C2 Call-Site Reachability] before changing predicate values. Reaching the branch may require an independent
+  caller-trigger input feature that is separate from the predicate setter; if the generated input set the predicate
+  but still never reached the branch, a required caller-trigger feature is likely missing and must be added.
+- If the blocker is selected through a parser, decoder, dispatcher, state machine, opcode switch, field-tag switch,
+  handler table, or virtual/visitor dispatch, also revisit whether the generated input used the exact representation
+  category that selects the target route. Do not treat a semantically similar surface form as equivalent unless it
+  reaches the same function path.
+- If generated families reach the branch but not the blocked side, revisit [0C Predicate Setter], [0D Reader Path],
+  and [0E Survival Check].
+- Do not switch to another input format or another API unless execution feedback proves the current API anchor is
+  wrong.
+- Preserve useful seed families and add new targeted variants instead of replacing everything blindly.
+- Your job is to improve the generator for the next iteration, not to explain why iteration is impossible.
