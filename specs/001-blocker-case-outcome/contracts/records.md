@@ -8,7 +8,7 @@
 | --- | --- |
 | `engine` | `legacy` 或 `agentic`。舊紀錄沒有這個欄位，視為 `legacy` |
 | `model` | 實際使用的模型 |
-| `llm_calls`、`input_tokens`、`output_tokens` | 這個 blocker 的總用量；拿不到時為 `null`，不能填 0 |
+| `llm_calls`、`input_tokens`、`output_tokens`、`max_call_input_tokens` | 這個 blocker 的總用量，以及單次呼叫最大的輸入；拿不到時為 `null`，不能填 0 |
 | `step_seconds` | 各步驟耗時 |
 | `solved_by` | `main_agent`、`seed_probe`、`legacy_solver` 或 `null` |
 
@@ -36,6 +36,16 @@
 | `checkpoint.sqlite` | 只供除錯 |
 
 `trace.jsonl` 含有 prompt 與專案程式碼，只留在本機。
+
+## 查看 token 用量
+
+```text
+python -m blocker_process.agentic.records usage <實驗目錄> [--blocker <blocker>]
+```
+
+- 預設每個 blocker 一列：呼叫次數、輸入與輸出 token、單次呼叫最大的輸入。兩個版本都能查。
+- 指定 `--blocker` 時，新版列出每次呼叫的 token，可以看出 context 從哪裡開始變大。
+- 只讀紀錄，不呼叫 LLM。拿不到的數字顯示「無紀錄」，不顯示 0。
 
 ## 試驗比較
 

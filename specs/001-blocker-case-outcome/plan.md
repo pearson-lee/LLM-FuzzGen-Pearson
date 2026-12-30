@@ -25,7 +25,7 @@
 
 **Performance Goals**: 第一版不設門檻，只記錄耗時與 token（SC-004）
 
-**Constraints**: 舊版行為不變；一次處理一個 blocker；初始資料 8k tokens 以內；主 agent 最多 40 次呼叫（D6）
+**Constraints**: 舊版行為不變；一次處理一個 blocker；初始資料只放必要內容，不設 token 上限，但記錄用量；主 agent 最多 40 次呼叫（D6）
 
 **Scale/Scope**: 25 個工具、8 個專案、24 個試驗案例
 
