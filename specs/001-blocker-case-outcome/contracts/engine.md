@@ -48,6 +48,7 @@ def solve(args: argparse.Namespace) -> dict: ...
 | --- | --- | --- |
 | `main.py` | 一個參數、一處分流、紀錄多一個欄位 | 不指定時，結果與現在相同 |
 | 兩個現有 solver | `--agent-evidence-file` | 沒給時，prompt 逐字相同 |
+| `blocker_process/blocker_classifier.py` | `run_program` 回傳多一個耗時欄位，並把用量紀錄的位置傳給子行程 | 分類、prompt 與子行程參數不變；沒有紀錄位置時環境變數也不變 |
 | `llm_interface/llm_client.py` | token 記錄、v1 相容修正 | 沒指定輸出位置時不寫檔 |
 | `prompts/prompt_generator.py` | import 位置 | 現有測試 |
 | `requirements.txt` | 套件版本 | 現有測試加 S1 |

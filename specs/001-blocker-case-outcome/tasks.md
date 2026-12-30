@@ -40,21 +40,21 @@
 
 ### 測試
 
-- [ ] T009 [P] 在 `unitest/agentic/test_case.py` 測試資料規則：結束方式只能填一次、原本的 harness 不能改、檢查順序固定
-- [ ] T010 [P] 在 `unitest/agentic/test_workspace.py` 測試候選管理：先登記再建立、寫到允許範圍外被拒絕、結束後專案沒有殘留、強制結束後再啟動能清掉殘留、build 不能同時執行
-- [ ] T011 [P] 在 `unitest/agentic/test_records.py` 測試紀錄：證據編號不重複、拿不到 token 時是 `null` 而不是 0、舊紀錄沒有 `engine` 時視為 `legacy`、用量查詢能顯示兩個版本且標出沒有紀錄的項目
-- [ ] T012 [P] 在 `unitest/agentic/test_engine_switch.py` 測試切換：預設舊版且不載入 `agentic`；選新版時不呼叫 `classify_blocker`；與 `--enable-blocker-triage` 同時使用時報錯；兩個版本回傳相同欄位；已翻轉或分支行沒執行時都不啟動求解
-- [ ] T013 [P] 在 `unitest/test_llm_usage_log.py` 測試 token 記錄：沒指定輸出位置時不寫檔、回應內容不變、子行程也能記錄
+- [x] T009 [P] 在 `unitest/agentic/test_case.py` 測試資料規則：結束方式只能填一次、原本的 harness 不能改、檢查順序固定
+- [x] T010 [P] 在 `unitest/agentic/test_workspace.py` 測試候選管理：先登記再建立、寫到允許範圍外被拒絕、結束後專案沒有殘留、強制結束後再啟動能清掉殘留、build 不能同時執行
+- [x] T011 [P] 在 `unitest/agentic/test_records.py` 測試紀錄：證據編號不重複、拿不到 token 時是 `null` 而不是 0、舊紀錄沒有 `engine` 時視為 `legacy`、用量查詢能顯示兩個版本且標出沒有紀錄的項目
+- [x] T012 [P] 在 `unitest/agentic/test_engine_switch.py` 測試切換：預設舊版且不載入 `agentic`；選新版時不呼叫 `classify_blocker`；與 `--enable-blocker-triage` 同時使用時報錯；兩個版本回傳相同欄位；已翻轉或分支行沒執行時都不啟動求解
+- [x] T013 [P] 在 `unitest/test_llm_usage_log.py` 測試 token 記錄：沒指定輸出位置時不寫檔、回應內容不變、子行程也能記錄
 
 ### 實作
 
-- [ ] T014 在 `blocker_process/agentic/case.py` 建立 Case、Candidate、Evidence、Verdict、Outcome；限制依 data-model.md 的 `Case.original_harness`、`Case.outcome`、`Candidate.target_name`、`Candidate.checks`、`Evidence.kind`、`Evidence.harness`、`Outcome.kind`、`Outcome.reason`、`Outcome.solved_by`
-- [ ] T015 [P] 在 `blocker_process/agentic/records.py` 實作 `trace.jsonl`、`evidence/`、`candidates/`、`outcome.json`，格式依 `specs/001-blocker-case-outcome/contracts/records.md`；`Evidence.evidence_id` 依 data-model.md 編號；並提供查看 token 用量的指令（FR-023）
-- [ ] T016 [P] 在 `blocker_process/agentic/workspace.py` 實作登記、寫入範圍限制、build 鎖與清理，重用 `OSSFuzz.remove_target`；暫時名稱依 data-model.md 的 `Candidate.target_name`
-- [ ] T017 [P] 在 `llm_interface/llm_client.py` 加入選用的 token 記錄（FR-023、D14）
-- [ ] T018 在 `blocker_process/agentic/engine.py` 實作 `solve(args)`：建立 Case、呼叫 agent、依結束方式分流、轉成與舊版相同的回傳格式；例外與中斷一律先清理（FR-040）
-- [ ] T019 在 `main.py` 的 `run_all_fuzzer` 與 `run_blocker_once` 加入 `--blocker-engine`，在呼叫 `classify_blocker` 處分流，並在紀錄加入 `specs/001-blocker-case-outcome/contracts/records.md` 的共用欄位，兩個版本都要寫；`step_seconds` 舊版只記「分類」與「求解」兩段，不改兩個 solver 的內部
-- [ ] T020 執行 T001、T002 與完整 `unitest/`，確認舊版的 prompt 與回傳格式沒有改變
+- [x] T014 在 `blocker_process/agentic/case.py` 建立 Case、Candidate、Evidence、Verdict、Outcome；限制依 data-model.md 的 `Case.original_harness`、`Case.outcome`、`Candidate.target_name`、`Candidate.checks`、`Evidence.kind`、`Evidence.harness`、`Outcome.kind`、`Outcome.reason`、`Outcome.solved_by`
+- [x] T015 [P] 在 `blocker_process/agentic/records.py` 實作 `trace.jsonl`、`evidence/`、`candidates/`、`outcome.json`，格式依 `specs/001-blocker-case-outcome/contracts/records.md`；`Evidence.evidence_id` 依 data-model.md 編號；並提供查看 token 用量的指令（FR-023）
+- [x] T016 [P] 在 `blocker_process/agentic/workspace.py` 實作登記、寫入範圍限制、build 鎖與清理，重用 `OSSFuzz.remove_target`；暫時名稱依 data-model.md 的 `Candidate.target_name`
+- [x] T017 [P] 在 `llm_interface/llm_client.py` 加入選用的 token 記錄（FR-023、D14）
+- [x] T018 在 `blocker_process/agentic/engine.py` 實作 `solve(args)`：建立 Case、呼叫 agent、依結束方式分流、轉成與舊版相同的回傳格式；例外與中斷一律先清理（FR-040）
+- [x] T019 在 `main.py` 的 `run_all_fuzzer` 與 `run_blocker_once` 加入 `--blocker-engine`，在呼叫 `classify_blocker` 處分流，並在紀錄加入 `specs/001-blocker-case-outcome/contracts/records.md` 的共用欄位，兩個版本都要寫；`step_seconds` 舊版只記「分類」與「求解」兩段，不改兩個 solver 的內部
+- [x] T020 執行 T001、T002 與完整 `unitest/`，確認舊版的 prompt 與回傳格式沒有改變
 
 ### 小實驗 S2（不擋 User Story 1、2）
 
@@ -92,7 +92,7 @@
 - [ ] T036 [P] [US1] 在 `blocker_process/agentic/prompts/main_agent.md` 撰寫 system prompt，在 `blocker_process/agentic/prompts/initial_context.py` 組成初始資料：只放必要內容，不設 token 上限，並記錄大小（FR-003、D15）
 - [ ] T037 [US1] 在 `blocker_process/agentic/main_agent.py` 用 `create_agent` 建立主 agent，加入停止規則、清除舊工具輸出與 `SqliteSaver`（D2、D4）
 - [ ] T038 [US1] 在 `blocker_process/agentic/workspace.py` 實作 harness 寫回：只有 Verifier 全部通過才能呼叫，並保留程式碼與檢查紀錄（FR-019、FR-020）
-- [ ] T039 [US1] 在 `blocker_process/agentic/engine.py` 接上主 agent，處理 `solved` 與 `unsolved`，讓 T023～T029 全部通過
+- [ ] T039 [US1] 在 `blocker_process/agentic/engine.py` 接上主 agent，處理 `solved` 與 `unsolved`，並讓 `main.py` 在寫回 harness 後重新產生 blocker 資料（現在只有 `Input Independent` 會觸發），讓 T023～T029 全部通過
 
 **Checkpoint**: 用假模型可以完整展示「失敗、修正、翻轉、寫回」
 

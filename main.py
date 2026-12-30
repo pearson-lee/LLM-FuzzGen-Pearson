@@ -28,6 +28,7 @@ from experiment_logger import ExperimentLogger
 from external.introspector import Introspector
 from external.oss_fuzz import OSSFuzz, TotalCoverageSummary
 from iterator.fuzz_iterator import FuzzIterator
+from llm_interface import usage_log
 from llm_interface.llm_client import LLMClient
 from logger import setup_logging
 from fuzzing_input import generate_seeds_for_fuzzer, generate_dict_for_proj
@@ -1084,6 +1085,41 @@ def _select_project_blockers(
     return filtered
 
 
+def _solve_with_engine(blocker_engine: str, args: argparse.Namespace) -> dict:
+    """The only place that chooses between the two engines."""
+    if blocker_engine == "agentic":
+        # Imported here so that the legacy engine never loads the new one.
+        from blocker_process.agentic.engine import solve
+
+        return solve(args)
+    return classify_blocker(args, execute_pipeline=True)
+
+
+def _engine_record_fields(
+    blocker_engine: str,
+    model_name: str | None,
+    llm_usage: usage_log.Usage,
+    result: dict | None,
+    elapsed_seconds: float,
+) -> dict:
+    """Fields both engines add to blocker_attempts.jsonl, plus those of the agentic engine."""
+    result = result or {}
+    fields = {
+        "engine": blocker_engine,
+        "model": ", ".join(llm_usage.models()) or model_name,
+        **llm_usage.totals(),
+    }
+    if blocker_engine == "agentic":
+        return {**fields, "solved_by": None, "step_seconds": None, **result.get("agentic", {})}
+    solver_seconds = (result.get("pipeline_output") or {}).get("elapsed_seconds")
+    return {
+        **fields,
+        "solved_by": "legacy_solver" if result.get("attempt_result") == "success" else None,
+        # Triage, when enabled, counts as part of the classification.
+        "step_seconds": {"classify": elapsed_seconds - (solver_seconds or 0.0), "solve": solver_seconds},
+    }
+
+
 def run_blocker_pipeline(
     project_name: str,
     llm_backend: str,
@@ -1101,6 +1137,7 @@ def run_blocker_pipeline(
     skip_input_dependent_pipeline: bool = False,
     skip_input_independent_pipeline: bool = False,
     enable_blocker_triage: bool = False,
+    blocker_engine: str = "legacy",
     deadline: float | None = None,
     session_artifacts: BlockerSessionArtifacts | None = None,
 ) -> dict:
@@ -1353,8 +1390,10 @@ def run_blocker_pipeline(
     )
 
     classify_started_at = time.perf_counter()
+    usage_path = _blocker_base / "llm_usage.jsonl" if _blocker_base is not None else None
     try:
-        result = classify_blocker(args, execute_pipeline=True)
+        with usage_log.recording(usage_path) as llm_usage:
+            result = _solve_with_engine(blocker_engine, args)
     except Exception as exc:
         classify_elapsed = time.perf_counter() - classify_started_at
         pipeline_elapsed = time.perf_counter() - pipeline_started_at
@@ -1421,6 +1460,7 @@ def run_blocker_pipeline(
             pipeline_output_dir=None,
             pipeline_summary_path=None,
             reason=str(exc),
+            **_engine_record_fields(blocker_engine, model_name, llm_usage, None, classify_elapsed),
         )
         return failure_result
     finally:
@@ -1542,6 +1582,7 @@ def run_blocker_pipeline(
         triage_required_solver_hint=triage_result.get("required_solver_hint"),
         triage_prompt_path=triage_result.get("triage_prompt_path"),
         triage_parsed_path=triage_result.get("triage_parsed_path"),
+        **_engine_record_fields(blocker_engine, model_name, llm_usage, result, classify_elapsed),
     )
     if success:
         logger.info(
@@ -1603,6 +1644,7 @@ def run_blocker_session(
     skip_input_dependent_pipeline: bool = False,
     skip_input_independent_pipeline: bool = False,
     enable_blocker_triage: bool = False,
+    blocker_engine: str = "legacy",
     blocker_artifact_report_seconds: int = 30,
     blocker_refresh_branch_growth_threshold: float = 0.05,
     blocker_refresh_branch_growth_floor: int = 50,
@@ -1945,6 +1987,7 @@ def run_blocker_session(
             skip_input_dependent_pipeline=skip_input_dependent_pipeline,
             skip_input_independent_pipeline=skip_input_independent_pipeline,
             enable_blocker_triage=enable_blocker_triage,
+            blocker_engine=blocker_engine,
             deadline=deadline,
             session_artifacts=session_artifacts,
         )
@@ -2171,6 +2214,7 @@ def run_blocker_once(
     skip_input_dependent_pipeline: bool = False,
     skip_input_independent_pipeline: bool = False,
     enable_blocker_triage: bool = False,
+    blocker_engine: str = "legacy",
     blocker_artifact_report_seconds: int = 30,
     llm_seed_stage_timeout_sec: float = 900,
     prepare_artifacts: bool = False,
@@ -2236,6 +2280,7 @@ def run_blocker_once(
         skip_input_dependent_pipeline=skip_input_dependent_pipeline,
         skip_input_independent_pipeline=skip_input_independent_pipeline,
         enable_blocker_triage=enable_blocker_triage,
+        blocker_engine=blocker_engine,
         deadline=deadline,
         session_artifacts=session_artifacts,
         llm_seed_stage_timeout_sec=llm_seed_stage_timeout_sec,
@@ -2417,6 +2462,7 @@ def run_fuzzers_and_get_coverage(
     skip_input_dependent_pipeline: bool = False,
     skip_input_independent_pipeline: bool = False,
     enable_blocker_triage: bool = False,
+    blocker_engine: str = "legacy",
     blocker_artifact_report_seconds: int = 30,
     blocker_refresh_branch_growth_threshold: float = 0.05,
     blocker_refresh_branch_growth_floor: int = 50,
@@ -2562,6 +2608,7 @@ def run_fuzzers_and_get_coverage(
             skip_input_dependent_pipeline=skip_input_dependent_pipeline,
             skip_input_independent_pipeline=skip_input_independent_pipeline,
             enable_blocker_triage=enable_blocker_triage,
+            blocker_engine=blocker_engine,
             blocker_artifact_report_seconds=blocker_artifact_report_seconds,
             blocker_refresh_branch_growth_threshold=blocker_refresh_branch_growth_threshold,
             blocker_refresh_branch_growth_floor=blocker_refresh_branch_growth_floor,
@@ -2695,6 +2742,7 @@ def run_fuzzers_and_get_coverage(
                     skip_input_dependent_pipeline=skip_input_dependent_pipeline,
                     skip_input_independent_pipeline=skip_input_independent_pipeline,
                     enable_blocker_triage=enable_blocker_triage,
+                    blocker_engine=blocker_engine,
                     blocker_artifact_report_seconds=blocker_artifact_report_seconds,
                     blocker_refresh_branch_growth_threshold=blocker_refresh_branch_growth_threshold,
                     blocker_refresh_branch_growth_floor=blocker_refresh_branch_growth_floor,
@@ -2742,6 +2790,7 @@ def run_all_fuzzer(
     skip_input_dependent_pipeline: bool = False,
     skip_input_independent_pipeline: bool = False,
     enable_blocker_triage: bool = False,
+    blocker_engine: str = "legacy",
     blocker_artifact_report_seconds: int = 30,
     blocker_refresh_branch_growth_threshold: float = 0.05,
     blocker_refresh_branch_growth_floor: int = 50,
@@ -2803,6 +2852,7 @@ def run_all_fuzzer(
                     skip_input_dependent_pipeline,
                     skip_input_independent_pipeline,
                     enable_blocker_triage,
+                    blocker_engine,
                     blocker_artifact_report_seconds,
                     blocker_refresh_branch_growth_threshold,
                     blocker_refresh_branch_growth_floor,
@@ -3026,6 +3076,15 @@ mutation_growth = []
 # Statistics for tracking compilation success
 compilation_attempts = 0
 compilation_successes = 0
+
+
+def _add_blocker_engine_argument(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--blocker-engine",
+        choices=["legacy", "agentic"],
+        default="legacy",
+        help="Which engine solves the selected blocker. Defaults to legacy.",
+    )
 
 
 def _parse_args() -> argparse.Namespace:
@@ -3261,6 +3320,7 @@ def _parse_args() -> argparse.Namespace:
         default=False,
         help="Run C/C++ blocker solvability triage as a hard gate before solver dispatch.",
     )
+    _add_blocker_engine_argument(parser_run)
     parser_run.add_argument(
         "--blocker-artifact-report-seconds",
         type=int,
@@ -3438,6 +3498,7 @@ def _parse_args() -> argparse.Namespace:
         default=False,
         help="Run C/C++ blocker solvability triage as a hard gate before solver dispatch.",
     )
+    _add_blocker_engine_argument(parser_blocker)
     parser_blocker.add_argument(
         "--blocker-artifact-report-seconds",
         type=int,
@@ -3470,6 +3531,8 @@ def _parse_args() -> argparse.Namespace:
     )
 
     args = parser.parse_args()
+    if getattr(args, "blocker_engine", "legacy") == "agentic" and args.enable_blocker_triage:
+        parser.error("--enable-blocker-triage belongs to the legacy engine; drop it or use --blocker-engine legacy")
     return args
 
 
@@ -4007,6 +4070,7 @@ def main() -> None:
                 args.skip_input_dependent_pipeline,
                 args.skip_input_independent_pipeline,
                 args.enable_blocker_triage,
+                args.blocker_engine,
                 args.blocker_artifact_report_seconds,
                 args.blocker_refresh_branch_growth_threshold,
                 args.blocker_refresh_branch_growth_floor,
@@ -4051,6 +4115,7 @@ def main() -> None:
                 skip_input_dependent_pipeline=args.skip_input_dependent_pipeline,
                 skip_input_independent_pipeline=args.skip_input_independent_pipeline,
                 enable_blocker_triage=args.enable_blocker_triage,
+                blocker_engine=args.blocker_engine,
                 blocker_artifact_report_seconds=args.blocker_artifact_report_seconds,
                 llm_seed_stage_timeout_sec=args.llm_seed_stage_timeout_sec,
                 prepare_artifacts=args.prepare_artifacts,

@@ -10,6 +10,7 @@ import time
 import threading
 from typing import Literal, TypedDict, List
 from langchain_core.messages import HumanMessage, BaseMessage
+from . import usage_log
 from .tools import tools
 from typing import Annotated
 from langgraph.prebuilt import ToolNode
@@ -64,6 +65,12 @@ def ensure_response_not_empty(message: BaseMessage) -> BaseMessage:
 
     logger.error("LLM returned an empty response, raw response: %s", message)
     raise ValueError("LLM returned an empty response.")
+
+
+def check_response(message: BaseMessage, model: str | None) -> BaseMessage:
+    """Log the tokens first: an empty reply is retried but has still been paid for."""
+    usage_log.record(message, model)
+    return ensure_response_not_empty(message)
 
 
 class LLMClient:
@@ -183,7 +190,8 @@ class LLMClient:
             else:
                 raise ValueError(f"Unsupported LLM backend: {backend}")
 
-            validator = RunnableLambda(ensure_response_not_empty)
+            model_used = getattr(llm_base, "model_name", None) or getattr(llm_base, "model", None)
+            validator = RunnableLambda(lambda message: check_response(message, model_used))
             retry_params = dict(
                 stop_after_attempt=10,
                 exponential_jitter_params={"max": 60.0, "exp_base": 2.0},

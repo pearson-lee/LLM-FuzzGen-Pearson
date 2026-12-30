@@ -28,6 +28,7 @@ from blocker_process.blocker_artifacts import (
 from blocker_process.coverage_utils import get_line_execution_count
 from blocker_process.blocker_triage import run_triage_for_classifier
 import config.config as config
+from llm_interface import usage_log
 
 try:
     from json_repair import repair_json
@@ -632,8 +633,10 @@ def run_program(script: Path, extra_args: list[str] = None) -> dict:
     if extra_args:
         cmd.extend(extra_args)
     logging.info("Dispatching: %s", " ".join(cmd))
+    started_at = time.perf_counter()
     p = subprocess.run(
         cmd,
+        env=usage_log.child_env(),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -641,6 +644,7 @@ def run_program(script: Path, extra_args: list[str] = None) -> dict:
         errors="replace",
         check=False,
     )
+    elapsed_seconds = time.perf_counter() - started_at
     parsed_output = _parse_program_json_output(p.stdout)
     if p.stdout:
         logging.info("Pipeline stdout:\n%s", p.stdout)
@@ -651,6 +655,7 @@ def run_program(script: Path, extra_args: list[str] = None) -> dict:
         "stdout": p.stdout,
         "stderr": p.stderr,
         "parsed_output": parsed_output,
+        "elapsed_seconds": elapsed_seconds,
     }
 
 

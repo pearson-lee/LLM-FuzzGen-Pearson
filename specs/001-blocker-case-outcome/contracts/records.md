@@ -32,8 +32,13 @@
 | `candidates/` | 每次提交的程式碼與檢查結果，包含沒通過的 |
 | `verdict.json` | 有判定時才有，也是交給現有 solver 的內容 |
 | `outcome.json` | 結束方式 |
-| `workspace.json` | 暫時放進專案的檔案登記，用於清理 |
 | `checkpoint.sqlite` | 只供除錯 |
+
+`previous/<n>/` 保留同一個 blocker 先前幾次（例如被中斷）的紀錄，不會覆蓋。
+
+暫時放進專案的候選登記在 `external/oss-fuzz/build/agentic_workspace/<專案>.json`，不在這個目錄：程式被強制結束後，下一次通常是新的實驗目錄，登記跟著 build 目錄才找得到殘留。同一個專案一次只能有一個 Case。
+
+兩個版本的每次 LLM 呼叫另記在 `experiments/<run>/blockers/<blocker>/llm_usage.jsonl`，上表的用量由它加總。`run_all_fuzzer` 用執行緒同時跑多個專案，所以輸出位置跟著執行緒走，子行程才用環境變數 `LLM_FUZZGEN_USAGE_LOG`。只要有一次呼叫拿不到 token，總數就是 `null`，不給部分加總。
 
 `trace.jsonl` 含有 prompt 與專案程式碼，只留在本機。
 

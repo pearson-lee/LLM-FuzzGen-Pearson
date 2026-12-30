@@ -85,7 +85,7 @@ blocker_process/
 │   └── trial/                # 快照、還原、新舊版比較
 ├── dependent/                # 現有，只加選填參數
 ├── independent/              # 現有，只加選填參數
-└── blocker_classifier.py     # 現有，不修改；交接時重用其中的函式
+└── blocker_classifier.py     # 現有，只在 run_program 加耗時與用量位置；交接時重用其中的函式
 
 main.py                       # 一個參數、一處分流
 llm_interface/llm_client.py   # token 記錄與 v1 相容修正
