@@ -83,6 +83,15 @@ seed_probe 包成一個工具：主 agent 給目標與線索，它回傳摘要�
   [Model versions and lifecycle](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions)
 - 換型號時，`thinking_budget` 等參數可能也要調整。
 
+**候選型號 `gemini-helium`**（使用者 2026-12-30 指定，**尚未實際呼叫**）
+
+- 2026-12-18 正式推出，型號 ID 是 `gemini-helium`，名稱沒有版本數字（[Google：What's new in Gemini Helium](https://aistudio.google.com/docs/whats-new-gemini-helium)）。以下由搜尋結果得知，沒有讀到原頁全文。
+- Vertex AI：Google 的說明是提供給「通過驗證的企業客戶、特定區域」（[release notes](https://docs.cloud.google.com/gemini-enterprise-agent-platform/release-notes)）；第三方資料指出只有 `global` 與 `us`。目前設定的 `us-central1` 可能不能用，要改設 `VERTEXAI_LOCATION=global`。
+- Gemini 4 系列會忽略 `temperature`，目前各階段的溫度設定會失效；新舊版都受影響，比較仍然公平。
+- `thinking_budget` 已棄用，會換算成最接近的等級並提出警告；預設等級是 high，費用可能較高。
+- langchain-google-genai 4.4.4 與 4.6.1 都靠名稱中的數字判斷新舊款，認不出 `gemini-helium`。工具呼叫是否受影響，由 S1 的 `legacy_tool` 與 `new_agent` 確認。
+- `gemini-2.5-flash`：Google 文件列出的停用日期已過（2026-10-16 或 10-20，兩處不一致）。4.6.1 的原始碼註解寫著，2026-12-01 起改由 `gemini-3.5-flash-lite` 回應。所以舊型號即使還能呼叫，也可能不是原本的模型。
+
 **替代方案**：沿用 Pro，和歷史較接近，但費用較高，也和總覽不同。
 
 ## D4 記憶
