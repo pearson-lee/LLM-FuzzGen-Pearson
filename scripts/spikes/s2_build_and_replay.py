@@ -157,11 +157,17 @@ class Project:
                 path.unlink()
 
 
+# Inputs run one by one: many harnesses write to a fixed path in /tmp, so parallel runs break
+# each other. A harness that crashed can also hang in its own signal handler, hence KILL.
 REPLAY = r"""
 set -u
 export BIN=/out/{target}
-cd /tmp && mkdir -p p1 p8
-one() {{ LLVM_PROFILE_FILE="$1/$(basename "$2").profraw" timeout 20 "$BIN" -runs=1 "$2" >/dev/null 2>&1; }}
+cd /tmp && mkdir -p profiles
+one() {{
+  LLVM_PROFILE_FILE="profiles/$(basename "$1").profraw" timeout -s KILL 20 "$BIN" -runs=1 "$1" >/dev/null 2>&1
+  [ $? -eq 137 ] && echo KILLED
+  true
+}}
 cover() {{
   n=$(basename "$1" .profraw)
   llvm-profdata merge -sparse "$1" -o "$n.profdata" 2>/dev/null &&
@@ -169,16 +175,15 @@ cover() {{
 }}
 export -f one cover
 now() {{ date +%s.%N; }}
-a=$(now); find /inputs -type f -print0 | xargs -0 -P1 -I{{}} bash -c 'one p1 {{}}'
-b=$(now); find /inputs -type f -print0 | xargs -0 -P{parallel} -I{{}} bash -c 'one p8 {{}}'
-c=$(now)
-llvm-profdata merge -sparse p8/*.profraw -o all.profdata
+a=$(now); find /inputs -type f -print0 | xargs -0 -I{{}} bash -c 'one {{}}'
+b=$(now)
+llvm-profdata merge -sparse profiles/*.profraw -o all.profdata
 llvm-cov export -format=text -instr-profile=all.profdata "$BIN" > /results/all.json 2>/dev/null
 export FILES="$(cat /results/files 2>/dev/null)"
 d=$(now)
-if [ -n "$FILES" ]; then find p8 -name '*.profraw' -print0 | xargs -0 -P{parallel} -I{{}} bash -c 'cover {{}}'; fi
+if [ -n "$FILES" ]; then find profiles -name '*.profraw' -print0 | xargs -0 -P{parallel} -I{{}} bash -c 'cover {{}}'; fi
 e=$(now)
-echo "TIMES $a $b $c $d $e $(ls p8 | wc -l)"
+echo "TIMES $a $b $d $e $(ls profiles | wc -l)"
 """
 
 
@@ -205,10 +210,11 @@ def replay(project: Project, target: str, blockers: list, inputs: Path, results:
         return {"target": target, "error": "no coverage exported"}
     files = locate(results / "all.json", blockers)
     (results / "files").write_text(" ".join(sorted(set(files.values()))), encoding="utf-8")
-    times = re.search(r"TIMES (.*)", project.in_container(script, *volumes).stdout)
+    output = project.in_container(script, *volumes).stdout
+    times = re.search(r"TIMES (.*)", output)
     if not times:
         return {"target": target, "error": "replay failed"}
-    a, b, c, d, e, profiles = (float(value) for value in times.group(1).split())
+    a, b, d, e, profiles = (float(value) for value in times.group(1).split())
     lcov = {path.stem: path.read_text(encoding="utf-8") for path in results.glob("*.lcov")}
     reaching = {}
     for blocker, source_file in files.items():
@@ -218,7 +224,7 @@ def replay(project: Project, target: str, blockers: list, inputs: Path, results:
         "inputs": len(list(inputs.iterdir())),
         "profiles": int(profiles),
         "run_seconds_one_by_one": round(b - a, 2),
-        f"run_seconds_parallel_{PARALLEL}": round(c - b, 2),
+        "killed_after_20_seconds": output.count("KILLED"),
         f"coverage_seconds_parallel_{PARALLEL}": round(e - d, 2),
         "files": files,
         "reaching": reaching,

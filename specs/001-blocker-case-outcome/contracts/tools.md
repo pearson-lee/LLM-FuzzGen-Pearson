@@ -44,10 +44,10 @@
 
 | 工具 | 作法 |
 | --- | --- |
-| `run_inputs` | 同一個 container 內執行一批，回傳每個輸入走到哪一步、有沒有翻轉。一次最多 64 個 |
-| `exec_python`（新） | 在 OSS-Fuzz container 內執行，不接網路，有逾時與輸出大小限制。runner 映像檔定義中有 Python 3.10（未實際執行確認） |
+| `run_inputs` | 同一個 container 內執行一批，回傳每個輸入走到哪一步、有沒有翻轉。一次最多 64 個，逐一執行並以 KILL 強制逾時（很多 harness 寫入固定的 `/tmp` 路徑，見 D11） |
+| `exec_python`（新） | 在 OSS-Fuzz container 內執行，不接網路，有逾時與輸出大小限制。runner 映像檔有 Python 3.10.14（已實際執行確認） |
 | `baseline_seeds` | 包裝 `find_matching_seeds` |
-| `gdb_eval` | 在分支行讀取運算式的值；只允許讀取，拒絕賦值與函式呼叫 |
+| `gdb_eval` | 在分支行讀取運算式的值；只允許讀取，拒絕賦值與函式呼叫。需要帶 `-g -O0` 的 build，標準 build 讀不到變數（S2） |
 | `focused_fuzz` | 包裝 `run_fuzzer`，最多 120 秒（總覽 L179），用暫時的 corpus |
 | `symcc_explore` | 包裝 `symcc_blocker_solver.py`，條件見 D12 |
 

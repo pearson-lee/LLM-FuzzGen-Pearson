@@ -59,7 +59,7 @@
 ### 小實驗 S2（不擋 User Story 1、2）
 
 - [x] T021 [P] 撰寫 `scripts/spikes/s2_build_and_replay.py`：量測每次 build 的時間（只有必要的 harness 與全部 harness 兩種）、批次執行 64 個輸入的時間、`gdb` 能讀到分支值的比例；不刪除也不改動 corpus
-- [ ] T022 〔實驗機〕S2：在至少 3 個專案執行 `scripts/spikes/s2_build_and_replay.py`，把數據與結論寫入 `specs/001-blocker-case-outcome/research.md` 的 D11 與「仍未解決」
+- [x] T022 〔實驗機〕S2：在至少 3 個專案執行 `scripts/spikes/s2_build_and_replay.py`，把數據與結論寫入 `specs/001-blocker-case-outcome/research.md` 的 D11 與「仍未解決」
 
 **Checkpoint**: 用假的 agent 結果，可以走完各種結束方式，專案沒有殘留檔案
 
